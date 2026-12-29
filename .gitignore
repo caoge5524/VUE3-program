@@ -6,3 +6,7 @@ __pycache__/
 .env
 backend/data/*.xlsx
 backend/data/import-report.json
+backend/data/train-compass-20261229.json
+backend/data/train-compass-station-geo.json
+backend/data/train-compass-report.json
+backend/data/12306-station-names.js

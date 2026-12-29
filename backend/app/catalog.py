@@ -8,11 +8,38 @@ from sqlalchemy import and_, func, literal, literal_column, or_, select, union_a
 from sqlalchemy.orm import aliased
 
 from .auth import AuthUser, Db
-from .models import Inventory, Run, RunStop, Schedule, Station
+from .models import Inventory, Run, RunStop, Schedule, ScheduleStop, Station
 from .rules import SEATS, railway_iso
 from .schemas import SeatClass
 
 router = APIRouter(tags=['timetable'])
+
+
+def station_location(station: Station) -> list[float] | None:
+    longitude, latitude = station.longitude, station.latitude
+    if longitude is None or latitude is None or not (-180 <= longitude <= 180 and -85 <= latitude <= 85):
+        return None
+    if longitude == latitude == 0:
+        return None
+    return [longitude, latitude]
+
+
+@router.get('/rail-map')
+async def rail_map(db: Db, user: AuthUser):
+    rows = (await db.scalars(select(Station).where(Station.longitude.is_not(None), Station.latitude.is_not(None)))).all()
+    points = {station.id: location for station in rows if (location := station_location(station)) is not None}
+    next_stop = aliased(ScheduleStop)
+    pairs = (await db.execute(
+        select(func.least(ScheduleStop.station_id, next_stop.station_id),
+               func.greatest(ScheduleStop.station_id, next_stop.station_id))
+        .join(next_stop, (next_stop.schedule_id == ScheduleStop.schedule_id) & (next_stop.seq == ScheduleStop.seq + 1))
+        .where(ScheduleStop.station_id != next_stop.station_id).distinct()
+    )).all()
+    return {
+        'stations': [{'id': station.id, 'name': station.name, 'coordinates': points[station.id]}
+                     for station in rows if station.id in points],
+        'links': [[left, right] for left, right in pairs if left in points and right in points],
+    }
 
 
 @router.get('/stations')

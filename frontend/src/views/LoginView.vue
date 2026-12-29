@@ -49,13 +49,13 @@ async function submit() {
         <p class="intro-text">从查询时刻、选择席位，到确认车票，<br class="story-break">体验一次完整的铁路购票。</p>
       </div>
       <div class="sample-board" aria-label="历史班次示例">
-        <div class="sample-top"><span>班次示例</span><strong>C1001</strong></div>
+        <div class="sample-top"><span>班次示例</span><strong>G1</strong></div>
         <div class="sample-stops">
-          <div><strong>长春</strong><span>始发</span></div>
+          <div><strong>北京西</strong><span>始发</span></div>
           <span class="sample-track" aria-hidden="true"></span>
-          <div><strong>吉林</strong><span>经停</span></div>
+          <div><strong>武汉</strong><span>经停</span></div>
           <span class="sample-track" aria-hidden="true"></span>
-          <div><strong>延吉西</strong><span>终到</span></div>
+          <div><strong>长沙南</strong><span>终到</span></div>
         </div>
       </div>
     </div>

@@ -25,6 +25,8 @@ async def seed(app, key):
         user = User(username=f'test_{key}', display_name='测试用户', password_hash=passwords.hash(LOGIN_PASSWORD))
         schedule = Schedule(code='T9001', category='测试', source_key=key, source_label='测试', service_days='ALL')
         stations = [Station(code=f'{key}{i}', name=f'测试站{i}', pinyin=f'test{i}', initials=f't{i}') for i in range(3)]
+        stations[0].longitude, stations[0].latitude = 116.3, 39.8
+        stations[2].longitude, stations[2].latitude = 114.3, 30.6
         db.add_all([user, schedule, *stations])
         await db.flush()
         run = Run(schedule_id=schedule.id, service_date=date(2030, 1, 1))
@@ -146,6 +148,7 @@ def test_mysql_booking(monkeypatch):
                 async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
                     assert (await client.get('/api/v1/stations')).status_code == 401
                     assert (await client.get('/api/v1/orders')).status_code == 401
+                    assert (await client.get('/api/v1/rail-map')).status_code == 401
                     assert (await client.patch('/api/v1/profile', json={'display_name': '新名称'})).status_code == 401
                     login = await client.post('/api/v1/auth/login', json={'username': username, 'password': LOGIN_PASSWORD})
                     assert login.status_code == 200
@@ -168,6 +171,12 @@ def test_mysql_booking(monkeypatch):
                     assert detail['total_fen'] == summary['total_fen']
                     assert detail['trip'] == summary['trip']
                     assert detail['passengers'] == [{'name': '测试乘客', 'demo_id_tail': '3456'}]
+                    network = (await client.get('/api/v1/rail-map')).json()
+                    assert {row['id'] for row in network['stations']} & set(stations) == {stations[0], stations[2]}
+                    outline = (await client.get(f'/api/v1/orders/{order_id}/route')).json()
+                    assert [stop['seq'] for stop in outline['stops']] == [1, 2, 3]
+                    assert [stop['coordinates'] is not None for stop in outline['stops']] == [True, False, True]
+                    assert outline['stops'][1]['arrival_at'] == '2030-01-02T00:20:00+08:00'
 
                     other_username = f'other_{key}'
                     async with app.state.sessions.begin() as db:
@@ -178,6 +187,7 @@ def test_mysql_booking(monkeypatch):
                             assert login.status_code == 200
                             assert (await other.get('/api/v1/orders')).json()['items'] == []
                             assert (await other.get(f'/api/v1/orders/{order_id}')).status_code == 404
+                            assert (await other.get(f'/api/v1/orders/{order_id}/route')).status_code == 404
                             assert (await other.get('/api/v1/auth/me')).json()['display_name'] == '另一用户'
                     finally:
                         async with app.state.sessions.begin() as db:

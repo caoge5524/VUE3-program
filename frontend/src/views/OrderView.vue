@@ -15,7 +15,10 @@ const { data: order, failure, loading, reload } = useApiResource(() => `/orders/
     <div class="crumb"><RouterLink :to="{ name: 'orders', query: page > 1 ? { page } : {} }">← 返回我的订单</RouterLink></div>
     <div class="page-heading">
       <div><h1>订单详情</h1><p v-if="order">下单时间 {{ dateTime(order.created_at) }}</p></div>
-      <span v-if="order" class="status-pill">已确认</span>
+      <div v-if="order" class="receipt-actions">
+        <span class="status-pill">已确认</span>
+        <RouterLink class="outline-link" :to="{ name: 'rail-map', query: { order: order.id } }">在地图上查看</RouterLink>
+      </div>
     </div>
     <div v-if="loading" class="empty-panel" role="status">正在读取订单…</div>
     <div v-else-if="failure" class="empty-panel">

@@ -12,7 +12,8 @@ export function useApiResource(path) {
     onCleanup(() => request.abort())
     data.value = null
     failure.value = ''
-    loading.value = true
+    loading.value = Boolean(url)
+    if (!url) return
     try {
       const response = await api(url, { signal: request.signal })
       if (!request.signal.aborted) data.value = response

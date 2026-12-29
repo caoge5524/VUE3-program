@@ -26,6 +26,7 @@ const router = createRouter({
       props: (route) => ({ page: ordersPage(route) }), meta: { auth: true } },
     { path: '/orders/:orderId', name: 'order', component: () => import('@/views/OrderView.vue'),
       props: (route) => ({ orderId: route.params.orderId, page: ordersPage(route) }), meta: { auth: true } },
+    { path: '/rail-map', name: 'rail-map', component: () => import('@/views/RailMapView.vue'), meta: { auth: true } },
     { path: '/profile', name: 'profile', component: () => import('@/views/ProfileView.vue'), meta: { auth: true } },
     { path: '/:pathMatch(.*)*', name: 'missing', component: () => import('@/views/MissingView.vue') },
   ],

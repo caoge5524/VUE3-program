@@ -161,26 +161,35 @@ async def insert_batches(db: AsyncSession, model, rows: list[dict]):
 
 async def import_source(db: AsyncSession, path: Path, report_path: Path):
     stations, variants, report = read_source(path)
+    report.update(await store_templates(db, stations, variants, SOURCE_LABEL))
+    await db.commit()
+    write_report(report_path, report)
+    return report
+
+
+async def store_templates(db: AsyncSession, stations: dict, variants: dict, source_label: str):
+    station_rows = list(stations.values())
     for offset in range(0, len(stations), 500):
-        statement = mysql_insert(Station).values(list(stations.values())[offset:offset + 500])
+        statement = mysql_insert(Station).values(station_rows[offset:offset + 500])
         await db.execute(statement.on_duplicate_key_update(code=statement.inserted.code))
     station_ids = dict((await db.execute(select(Station.code, Station.id))).all())
-    existing = set(await db.scalars(select(Schedule.source_key).where(Schedule.source_label == SOURCE_LABEL)))
+    existing = set(await db.scalars(select(Schedule.source_key).where(Schedule.source_label == source_label)))
     new = {key: value for key, value in variants.items() if key not in existing}
     await insert_batches(db, Schedule, [{
         'source_key': item.source_key, 'internal_number': item.internal_number, 'code': item.code,
-        'category': item.category, 'service_days': item.service_days, 'source_label': SOURCE_LABEL,
+        'category': item.category, 'service_days': item.service_days, 'source_label': source_label,
     } for item in new.values()])
     keys = dict((await db.execute(select(Schedule.source_key, Schedule.id)
-                                 .where(Schedule.source_label == SOURCE_LABEL))).all())
+                                 .where(Schedule.source_label == source_label))).all())
     stops = [{
         'schedule_id': keys[key], 'seq': stop.seq, 'station_id': station_ids[stop.station_code],
         'arrival_minute': stop.arrival_minute, 'departure_minute': stop.departure_minute,
     } for key, variant in new.items() for stop in variant.stops]
     await insert_batches(db, ScheduleStop, stops)
-    await db.commit()
-    report.update(stations=len(stations), schedules=len(variants), new_schedules=len(new),
-                  stops=sum(len(variant.stops) for variant in variants.values()))
+    return dict(stations=len(stations), schedules=len(variants), new_schedules=len(new),
+                stops=sum(len(variant.stops) for variant in variants.values()))
+
+
+def write_report(report_path: Path, report: dict):
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    return report

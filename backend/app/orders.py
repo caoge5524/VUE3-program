@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
 
 from .auth import AuthUser, Db
-from .catalog import seat_offer
+from .catalog import seat_offer, station_location
 from .models import Draft, Inventory, Order, OrderPassenger, Run, RunStop, Schedule, Station
 from .rules import price_order, pricing_policy, railway_iso, utc_iso, utc_now
 from .schemas import DraftInput, SubmitInput
@@ -61,6 +61,13 @@ def owned_orders(user: AuthUser):
     return select(Order, Draft).join(Draft, Draft.id == Order.draft_id).where(Draft.user_id == user.id)
 
 
+async def get_order(db: Db, order_id: UUID, user: AuthUser) -> tuple[Order, Draft]:
+    row = (await db.execute(owned_orders(user).where(Order.id == str(order_id)))).one_or_none()
+    if row is None:
+        raise HTTPException(404, '订单不存在')
+    return row[0], row[1]
+
+
 async def order_info(db: Db, order: Order) -> dict:
     passengers = (await db.scalars(select(OrderPassenger).where(OrderPassenger.order_id == order.id)
                                    .order_by(OrderPassenger.position))).all()
@@ -103,13 +110,28 @@ async def list_orders(db: Db, user: AuthUser, page: int = Query(1, ge=1)):
 
 @router.get('/orders/{order_id}')
 async def read_order(order_id: UUID, db: Db, user: AuthUser):
-    row = (await db.execute(owned_orders(user).where(Order.id == str(order_id)))).one_or_none()
-    if row is None:
-        raise HTTPException(404, '订单不存在')
-    order, draft = row
+    order, draft = await get_order(db, order_id, user)
     return {
         **await order_info(db, order), 'seat_class': draft.seat_class,
         'trip': await trip_info(db, draft.run_id, draft.from_seq, draft.to_seq),
+    }
+
+
+@router.get('/orders/{order_id}/route')
+async def order_route(order_id: UUID, db: Db, user: AuthUser):
+    _, draft = await get_order(db, order_id, user)
+    trip = await trip_info(db, draft.run_id, draft.from_seq, draft.to_seq)
+    rows = (await db.execute(
+        select(RunStop, Station).join(Station, Station.id == RunStop.station_id)
+        .where(RunStop.run_id == draft.run_id, RunStop.seq.between(draft.from_seq, draft.to_seq))
+        .order_by(RunStop.seq)
+    )).all()
+    return {
+        'trip': trip,
+        'stops': [{
+            'seq': stop.seq, 'name': station.name, 'coordinates': station_location(station),
+            'arrival_at': railway_iso(stop.arrival_at), 'departure_at': railway_iso(stop.departure_at),
+        } for stop, station in rows],
     }
 
 

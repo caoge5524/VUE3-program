@@ -68,6 +68,7 @@ async function logout() {
             <div class="nav-pages">
               <RouterLink :to="{ name: 'trains' }" :class="{ 'nav-current': $route.name === 'booking' }">车票查询</RouterLink>
               <RouterLink :to="{ name: 'orders' }" :class="{ 'nav-current': $route.name === 'order' }">我的订单</RouterLink>
+              <RouterLink :to="{ name: 'rail-map' }">铁路地图</RouterLink>
               <RouterLink :to="{ name: 'profile' }">个人信息</RouterLink>
             </div>
             <button class="text-button nav-logout" type="button" :disabled="leaving" @click="logout">退出</button>

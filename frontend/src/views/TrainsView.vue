@@ -109,7 +109,7 @@ function swap() {
 async function preset() {
   presetBusy.value = true
   try {
-    const pair = await Promise.all(['长春', '延吉西'].map(async (keyword) => {
+    const pair = await Promise.all(['北京西', '长沙南'].map(async (keyword) => {
       const options = await api(`/stations?${new URLSearchParams({ keyword })}`)
       return options.find((station) => station.name === keyword)
     }))
@@ -169,7 +169,7 @@ onBeforeUnmount(() => {
   <section class="site-width page-section">
     <div class="page-heading search-heading">
       <div><h1>车票查询</h1><p>选择出发站、到达站和日期，查找合适的班次。</p></div>
-      <span class="source-note">2016 历史时刻 · 演示班次</span>
+      <span class="source-note">公开时刻表快照 · 演示班次</span>
     </div>
     <div class="panel search-panel">
       <ElForm :model="form" label-position="top" @submit.prevent="search">
@@ -193,7 +193,7 @@ onBeforeUnmount(() => {
             <ElOption value="departure" label="按出发时间" /><ElOption value="duration" label="按历时" />
           </ElSelect>
           <ElCheckbox v-model="form.available" label="只看有票" />
-          <button class="text-button accent-link preset-button" type="button" :disabled="presetBusy" @click="preset">试查 长春 → 延吉西</button>
+          <button class="text-button accent-link preset-button" type="button" :disabled="presetBusy" @click="preset">试查 北京西 → 长沙南</button>
         </div>
       </ElForm>
     </div>
