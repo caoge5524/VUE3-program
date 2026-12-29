@@ -1,7 +1,7 @@
 <script setup>
 import TripTimes from '@/components/TripTimes.vue'
 import { useApiResource } from '@/composables/useApiResource'
-import { dateTime, money, seatLabel, shortDate } from '@/format'
+import { dateTime, money, seatLabel, shortDate, ticketLabel } from '@/format'
 
 const props = defineProps({
   orderId: { type: String, required: true },
@@ -36,16 +36,17 @@ const { data: order, failure, loading, reload } = useApiResource(() => `/orders/
           <p class="order-number">订单号 <span>{{ order.id }}</span></p>
           <ul class="manifest">
             <li v-for="(person, index) in order.passengers" :key="index">
-              <strong>{{ person.name }}</strong><span>演示编号尾号 {{ person.demo_id_tail }}</span>
+              <strong>{{ person.name }} · {{ ticketLabel(person.ticket_type) }}</strong>
+              <span>演示编号尾号 {{ person.demo_id_tail }}<template v-if="person.ticket_fen != null"> · {{ money(person.ticket_fen) }}</template></span>
             </li>
           </ul>
         </section>
         <aside class="panel price-panel" aria-label="费用明细">
           <h2>费用明细</h2>
           <dl>
-            <div><dt>车票 × {{ order.passengers.length }}</dt><dd>{{ money(order.ticket_fen) }}</dd></div>
+            <div><dt>车票小计</dt><dd>{{ money(order.ticket_fen) }}</dd></div>
             <div><dt>保险</dt><dd>{{ money(order.insurance_fen) }}</dd></div>
-            <div><dt>优惠</dt><dd>{{ order.discount_fen ? '− ' : '' }}{{ money(order.discount_fen) }}</dd></div>
+            <div v-if="order.discount_fen"><dt>历史订单减免</dt><dd>− {{ money(order.discount_fen) }}</dd></div>
             <div class="price-total"><dt>合计</dt><dd>{{ money(order.total_fen) }}</dd></div>
           </dl>
         </aside>

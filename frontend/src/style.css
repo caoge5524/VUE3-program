@@ -149,6 +149,17 @@ h2 { font-size: 1.18rem; }
 .passenger-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(135px, 1fr) auto; align-items: center; gap: 9px; }
 .remove-passenger { color: #9e2e35; font-size: .78rem; }
 .insurance-field { margin: 14px 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.fare-passenger { margin: 0 0 12px; padding: 14px 15px 2px; border: 1px solid var(--line); border-radius: 12px; background: #f8fbf9; }
+.fare-passenger .section-heading { margin-bottom: 10px; }
+.fare-passenger-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+.fare-select { width: 100%; min-height: 32px; padding: 4px 7px; border-radius: 5px; border: 1px solid #cbd8d3; color: var(--ink); background: white; }
+.fare-passenger .remove-passenger { margin: 0; }
+.fare-note { color: var(--muted); margin-bottom: 10px; font-size: .82rem; }
+.fare-passenger .el-checkbox { height: auto; white-space: normal; align-items: start; margin: 3px 0 12px; }
+.fare-passenger .el-checkbox__label { white-space: normal; overflow-wrap: anywhere; }
+.fare-policy summary { cursor: pointer; color: var(--blue); font-size: .85rem; }
+.price-panel dl dt { overflow-wrap: anywhere; }
+.price-panel dd { white-space: nowrap; }
 .timer { display: flex; align-items: center; gap: 9px; padding: 7px 11px; background: #fff2d6; color: #604515; border-radius: 6px; font-size: .82rem; }
 .timer strong { font-variant-numeric: tabular-nums; font-size: 1.12rem; }
 .timer-expired { background: #fae4e4; color: #932a32; }

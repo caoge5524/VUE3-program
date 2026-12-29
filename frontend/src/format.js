@@ -9,6 +9,10 @@ export const clock = (value) => value ? dayjs(value).utcOffset(480).format('HH:m
 export const railwayDate = (value) => value ? dayjs(value).utcOffset(480).format('YYYY-MM-DD') : ''
 export const shortDate = (value) => dayjs(value).utcOffset(480).format('MM 月 DD 日')
 export const money = (fen) => `¥ ${(fen / 100).toFixed(2)}`
+export const ticketTypes = {
+  adult: '全价票', student: '学生优惠票', military: '持证优待票', child: '儿童优惠票', free_child: '免票儿童（不占座）',
+}
+export const ticketLabel = (type) => ticketTypes[type] || '原订单车票'
 export const seatLabel = (kind) => ({ first: '一等座', second: '二等座' })[kind] || kind
 export const dateTime = (value) => value ? dayjs(value).utcOffset(480).format('YYYY-MM-DD HH:mm') : '—'
 

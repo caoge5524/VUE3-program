@@ -100,7 +100,7 @@ async def booking_checks(app, client, run, stations):
     elapsed = time.perf_counter() - start
     statuses = Counter(response.status_code for response in responses)
     assert statuses == {200: 5, 409: 25}, statuses
-    assert all(response.json()['total_fen'] == 10300 for response in responses if response.status_code == 200)
+    assert all(response.json()['total_fen'] == 11300 for response in responses if response.status_code == 200)
     print(f'30 cross-segment HTTP submissions: {statuses}, {30 / elapsed:.1f} req/s, '
           f'P95 {sorted(timings)[math.ceil(.95 * len(timings)) - 1] * 1000:.1f} ms')
 
@@ -170,13 +170,35 @@ def test_mysql_booking(monkeypatch):
                     detail = (await client.get(f'/api/v1/orders/{order_id}')).json()
                     assert detail['total_fen'] == summary['total_fen']
                     assert detail['trip'] == summary['trip']
-                    assert detail['passengers'] == [{'name': '测试乘客', 'demo_id_tail': '3456'}]
+                    assert detail['passengers'] == [
+                        {'name': '测试乘客', 'demo_id_tail': '3456', 'ticket_type': 'adult', 'ticket_fen': 16000},
+                    ]
                     network = (await client.get('/api/v1/rail-map')).json()
                     assert {row['id'] for row in network['stations']} & set(stations) == {stations[0], stations[2]}
                     outline = (await client.get(f'/api/v1/orders/{order_id}/route')).json()
                     assert [stop['seq'] for stop in outline['stops']] == [1, 2, 3]
                     assert [stop['coordinates'] is not None for stop in outline['stops']] == [True, False, True]
                     assert outline['stops'][1]['arrival_at'] == '2030-01-02T00:20:00+08:00'
+
+                    mixed_id = await create_draft(client, run, 'first', end=2)
+                    adult = {**PASSENGER, 'birth_date': '2000-01-01'}
+                    free = {'name': '免票儿童', 'demo_id': 'DEMO100001', 'ticket_type': 'free_child', 'birth_date': '2024-01-02'}
+                    student = {'name': '学生旅客', 'demo_id': 'DEMO100002', 'ticket_type': 'student'}
+                    military = {'name': '优待旅客', 'demo_id': 'DEMO100003', 'ticket_type': 'military', 'entitlement_confirmed': True}
+                    child = {'name': '儿童旅客', 'demo_id': 'DEMO100004', 'ticket_type': 'child', 'birth_date': '2024-01-01'}
+                    assert (await submit(client, mixed_id, [free])).status_code == 422
+                    assert (await submit(client, mixed_id, [adult, free, {**free, 'demo_id': 'DEMO100005'}])).status_code == 422
+                    assert (await submit(client, mixed_id, [adult, {**free, 'birth_date': '2024-01-01'}])).status_code == 422
+                    assert (await submit(client, mixed_id, [adult, student])).status_code == 422
+                    assert (await submit(client, mixed_id, [adult, {**child, 'birth_date': '2016-01-01'}])).status_code == 422
+                    mixed = await submit(client, mixed_id, [adult, free, {**student, 'entitlement_confirmed': True}, military, child])
+                    assert mixed.status_code == 200, mixed.text
+                    assert [p['ticket_fen'] for p in mixed.json()['passengers']] == [8500, 0, 6375, 4250, 4250]
+                    assert mixed.json()['discount_fen'] == 0
+                    assert mixed.json()['total_fen'] == 24575
+                    async with app.state.sessions() as db:
+                        row = await db.get(Inventory, (run, 'first', 1))
+                        assert row.remaining == 0
 
                     other_username = f'other_{key}'
                     async with app.state.sessions.begin() as db:

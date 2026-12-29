@@ -8,6 +8,7 @@ from sqlalchemy import and_, func, literal, literal_column, or_, select, union_a
 from sqlalchemy.orm import aliased
 
 from .auth import AuthUser, Db
+from .cities import CATALOG, CITY_CODES, STATION_CITY
 from .models import Inventory, Run, RunStop, Schedule, ScheduleStop, Station
 from .rules import SEATS, railway_iso
 from .schemas import SeatClass
@@ -36,9 +37,22 @@ async def rail_map(db: Db, user: AuthUser):
         .where(ScheduleStop.station_id != next_stop.station_id).distinct()
     )).all()
     return {
-        'stations': [{'id': station.id, 'name': station.name, 'coordinates': points[station.id]}
+        'stations': [{'id': station.id, 'name': station.name, 'code': station.code, 'city': STATION_CITY.get(station.code),
+                      'pinyin': station.pinyin, 'initials': station.initials, 'coordinates': points[station.id]}
                      for station in rows if station.id in points],
         'links': [[left, right] for left, right in pairs if left in points and right in points],
+    }
+
+
+@router.get('/rail-cities')
+async def rail_cities(db: Db, user: AuthUser):
+    rows = (await db.execute(select(Station.id, Station.code, Station.name, Station.pinyin, Station.initials))).all()
+    present = {row.code for row in rows}
+    return {
+        'cities': [{'name': name, 'pinyin': pinyin, 'initials': initials}
+                   for name, pinyin, initials, codes, _ in CATALOG if present.intersection(codes)],
+        'stations': [{'id': row.id, 'code': row.code, 'name': row.name, 'pinyin': row.pinyin,
+                      'initials': row.initials, 'city': STATION_CITY.get(row.code)} for row in rows],
     }
 
 
@@ -62,18 +76,29 @@ def seat_offer(seat_class: str, remaining: int, fare_fen: int) -> dict:
 @router.get('/trains')
 async def trains(
     db: Db, user: AuthUser, date: date,
-    origin: Annotated[int, Query(gt=0)], destination: Annotated[int, Query(gt=0)],
+    origin: Annotated[int, Query(gt=0)] | None = None,
+    destination: Annotated[int, Query(gt=0)] | None = None,
+    origin_city: Annotated[str, Query(min_length=1, max_length=80)] | None = None,
+    destination_city: Annotated[str, Query(min_length=1, max_length=80)] | None = None,
     category: Annotated[str, Query(pattern=r'^[A-Z]$')] | None = None,
     seat_class: SeatClass | None = None, available: bool = False,
     sort: Literal['departure', 'duration'] = 'departure',
     page: Annotated[int, Query(ge=1, le=1000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=40)] = 12,
 ):
-    if origin == destination:
-        raise HTTPException(422, '出发站与到达站不能相同')
+    if (origin is None) == (origin_city is None) or (destination is None) == (destination_city is None):
+        raise HTTPException(422, '出发地和到达地须分别选择一个城市或车站')
+    if (origin is not None and origin == destination) or (origin_city and origin_city == destination_city):
+        raise HTTPException(422, '出发地与到达地不能相同')
+    if any(city and city not in CITY_CODES for city in (origin_city, destination_city)):
+        raise HTTPException(422, '请选择铁路城市目录中的城市')
 
     departure, arrival = aliased(RunStop), aliased(RunStop)
     from_station, to_station = aliased(Station), aliased(Station)
+    endpoints = (
+        departure.station_id == origin if origin_city is None else from_station.code.in_(CITY_CODES[origin_city]),
+        arrival.station_id == destination if destination_city is None else to_station.code.in_(CITY_CODES[destination_city]),
+    )
     # 按所选经停站的实际出发日期查票，中途次日上车的班次也能命中。
     day_start = datetime.combine(date, time.min)
     duration = func.timestampdiff(literal_column('MINUTE'), departure.departure_at, arrival.arrival_at)
@@ -91,7 +116,7 @@ async def trains(
         .join(from_station, from_station.id == departure.station_id)
         .join(to_station, to_station.id == arrival.station_id)
         .where(
-            departure.station_id == origin, arrival.station_id == destination,
+            *endpoints,
             departure.departure_at >= day_start, departure.departure_at < day_start + timedelta(days=1),
             arrival.arrival_at.is_not(None),
         )

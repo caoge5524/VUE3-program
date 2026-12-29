@@ -1,10 +1,12 @@
 """校验登录、草稿区间和订单乘客等 HTTP 请求参数。"""
 
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 SeatClass = Literal['second', 'first']
+TicketType = Literal['adult', 'student', 'military', 'child', 'free_child']
 DemoId = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r'^DEMO[0-9]{6}$')]
 
 
@@ -33,6 +35,9 @@ class DraftInput(BaseModel):
 class PassengerInput(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=40)]
     demo_id: DemoId
+    ticket_type: TicketType = 'adult'
+    birth_date: date | None = None
+    entitlement_confirmed: bool = False
 
 
 class SubmitInput(BaseModel):

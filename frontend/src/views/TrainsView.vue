@@ -4,12 +4,15 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElAlert, ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElOption, ElPagination, ElSelect } from 'element-plus'
 import { api } from '@/api'
+import { useApiResource } from '@/composables/useApiResource'
 import StationPicker from '@/components/StationPicker.vue'
 import TripTimes from '@/components/TripTimes.vue'
 import { clock, duration, money, shortDate, today } from '@/format'
 
 const route = useRoute()
 const router = useRouter()
+const { data: directory, loading: directoryLoading, failure: directoryFailure, reload: reloadDirectory } =
+  useApiResource(() => '/rail-cities')
 const form = reactive({ origin: null, destination: null, date: today(), category: '', seat: '', available: false, sort: 'departure' })
 const categories = [['G', 'G 高铁'], ['D', 'D 动车'], ['C', 'C 城际']]
 const rows = ref([])
@@ -26,7 +29,8 @@ const page = computed(() => Math.max(1, Number(route.query.page) || 1))
 let searchRequest
 let stopRequest
 
-function stationFromQuery(id, name) {
+function endpointFromQuery(id, name, city) {
+  if (typeof city === 'string' && city) return { city, name: city }
   const numeric = Number(id)
   if (!Number.isSafeInteger(numeric) || numeric < 1) return null
   return { id: numeric, name: typeof name === 'string' && name ? name : `车站 ${numeric}` }
@@ -41,8 +45,8 @@ watch(() => route.query, async (query) => {
   rows.value = []
   total.value = 0
   Object.assign(form, {
-    origin: stationFromQuery(query.origin, query.origin_name),
-    destination: stationFromQuery(query.destination, query.destination_name),
+    origin: endpointFromQuery(query.origin, query.origin_name, query.origin_city),
+    destination: endpointFromQuery(query.destination, query.destination_name, query.destination_city),
     date: typeof query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query.date) ? query.date : today(),
     category: categories.some(([code]) => code === query.category) ? query.category : '',
     seat: ['first', 'second'].includes(query.seat_class) ? query.seat_class : '',
@@ -59,9 +63,13 @@ watch(() => route.query, async (query) => {
   loading.value = true
   try {
     const params = new URLSearchParams({
-      origin: form.origin.id, destination: form.destination.id, date: form.date,
+      date: form.date,
       available: form.available, sort: form.sort, page: Math.min(page.value, 1000),
     })
+    for (const name of ['origin', 'destination']) {
+      const point = form[name]
+      params.set(point.city ? `${name}_city` : name, point.city || point.id)
+    }
     if (form.category) params.set('category', form.category)
     if (form.seat) params.set('seat_class', form.seat)
     const result = await api(`/trains?${params}`, { signal: current.signal })
@@ -79,16 +87,21 @@ watch(() => route.query, async (query) => {
 async function search() {
   searchError.value = ''
   if (!form.origin || !form.destination || !form.date) {
-    searchError.value = '请选择出发站、到达站和乘车日期'
+    searchError.value = '请选择出发地、到达地和乘车日期'
     return
   }
-  if (form.origin.id === form.destination.id) {
-    searchError.value = '出发站和到达站不能相同'
+  if ((form.origin.city && form.origin.city === form.destination.city)
+      || (form.origin.id && form.origin.id === form.destination.id)) {
+    searchError.value = '出发地和到达地不能相同'
     return
   }
   const query = {
-    origin: String(form.origin.id), destination: String(form.destination.id), date: form.date,
-    origin_name: form.origin.name, destination_name: form.destination.name, sort: form.sort,
+    date: form.date, sort: form.sort,
+  }
+  for (const name of ['origin', 'destination']) {
+    const point = form[name]
+    if (point.city) query[`${name}_city`] = point.city
+    else Object.assign(query, { [name]: String(point.id), [`${name}_name`]: point.name })
   }
   if (form.category) query.category = form.category
   if (form.seat) query.seat_class = form.seat
@@ -168,15 +181,15 @@ onBeforeUnmount(() => {
 <template>
   <section class="site-width page-section">
     <div class="page-heading search-heading">
-      <div><h1>车票查询</h1><p>选择出发站、到达站和日期，查找合适的班次。</p></div>
+      <div><h1>车票查询</h1><p>选择铁路城市或具体车站，查询直达班次。</p></div>
       <span class="source-note">公开时刻表快照 · 演示班次</span>
     </div>
     <div class="panel search-panel">
       <ElForm :model="form" label-position="top" @submit.prevent="search">
         <div class="search-fields">
-          <ElFormItem label="出发站"><StationPicker v-model="form.origin" label="出发站" /></ElFormItem>
-          <button class="swap-button" type="button" aria-label="交换出发站和到达站" @click="swap">⇄</button>
-          <ElFormItem label="到达站"><StationPicker v-model="form.destination" label="到达站" /></ElFormItem>
+          <ElFormItem label="出发地"><StationPicker v-model="form.origin" label="出发地" :directory="directory" :loading="directoryLoading" :failure="directoryFailure" /></ElFormItem>
+          <button class="swap-button" type="button" aria-label="交换出发地和到达地" @click="swap">⇄</button>
+          <ElFormItem label="到达地"><StationPicker v-model="form.destination" label="到达地" :directory="directory" :loading="directoryLoading" :failure="directoryFailure" /></ElFormItem>
           <ElFormItem label="乘车日期">
             <ElInput v-model="form.date" type="date" aria-label="乘车日期" />
           </ElFormItem>
@@ -198,15 +211,16 @@ onBeforeUnmount(() => {
       </ElForm>
     </div>
 
+    <p v-if="directoryFailure" class="form-alert" role="alert">铁路城市目录加载失败。 <button class="text-button accent-link" type="button" @click="reloadDirectory">重试</button></p>
     <ElAlert v-if="searchError" class="form-alert" :title="searchError" type="error" :closable="false" show-icon />
     <ElAlert v-if="bookingError" class="form-alert" :title="bookingError" type="warning" :closable="false" show-icon />
     <div v-if="loading" class="empty-panel" role="status">正在查询班次…</div>
     <div v-else-if="!searchError && !rows.length" class="empty-panel">
-      <h2>{{ searched ? '当天没有匹配的班次' : '选择出发站和到达站' }}</h2>
-      <p>{{ searched ? '可以更换日期，或放宽车次和席别条件。' : '支持用站名、电报码和拼音联想车站。' }}</p>
+      <h2>{{ searched ? '当天没有匹配的班次' : '选择出发地和到达地' }}</h2>
+      <p>{{ searched ? '可以更换日期，或放宽车次和席别条件。' : '城市按拼音分组，支持输入城市名、车站名、拼音或电报码。' }}</p>
     </div>
     <template v-else-if="rows.length">
-      <div class="results-heading"><h2>{{ rows[0].origin }} → {{ rows[0].destination }}</h2><span>{{ shortDate(rows[0].departure_at) }} · {{ total }} 个班次</span></div>
+      <div class="results-heading"><h2>{{ form.origin.name }} → {{ form.destination.name }}</h2><span>{{ shortDate(rows[0].departure_at) }} · {{ total }} 个班次</span></div>
       <ul class="train-results">
         <li v-for="row in rows" :key="`${row.run_id}-${row.from_seq}-${row.to_seq}`" class="train-row panel">
           <div class="train-code"><strong>{{ row.code }}</strong><button class="text-button accent-link" type="button" @click="showStops(row)">沿途经停</button></div>

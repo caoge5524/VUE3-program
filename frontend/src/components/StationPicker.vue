@@ -1,57 +1,73 @@
 <script setup>
-// 可复用的出发站与到达站联想组件，向父组件返回所选车站对象。
-import { computed, onBeforeUnmount, ref } from 'vue'
-import { ElOption, ElSelect } from 'element-plus'
-import { api } from '@/api'
+import { computed, ref } from 'vue'
+import { ElSelectV2 } from 'element-plus'
 
 const model = defineModel({ type: Object, default: null })
-defineProps({ label: { type: String, required: true } })
-const stations = ref([])
-const busy = ref(false)
-const failed = ref(false)
-let request
+const props = defineProps({
+  label: { type: String, required: true },
+  directory: { type: Object, default: null },
+  loading: Boolean,
+  failure: { type: String, default: '' },
+})
+const keyword = ref('')
+const cityKey = (name) => `city:${name}`
+const stationKey = (id) => `station:${id}`
+const current = computed(() => !model.value ? null : model.value.city ? cityKey(model.value.city) : stationKey(model.value.id))
+const cityOptions = computed(() => (props.directory?.cities || []).map((city) => ({
+  label: city.name, value: cityKey(city.name), city: city.name, pinyin: city.pinyin, initials: city.initials,
+})))
+const stationOptions = computed(() => (props.directory?.stations || []).map((station) => ({
+  label: station.name, value: stationKey(station.id), ...station, city: undefined, stationCity: station.city,
+})))
+
+const optionsByKey = computed(() => new Map([...cityOptions.value, ...stationOptions.value].map((option) => [option.value, option])))
 
 const options = computed(() => {
-  // 保留当前所选车站，搜索结果变化后仍显示原站名。
-  const current = model.value
-  return current && !stations.value.some((item) => item.id === current.id)
-    ? [current, ...stations.value] : stations.value
+  const query = keyword.value.trim().toLowerCase()
+  if (query) {
+    const matches = (option) => option.label.includes(query) || (option.city && `${option.label}市` === query) || option.pinyin?.startsWith(query)
+      || option.initials?.startsWith(query) || option.code?.toLowerCase().startsWith(query)
+    const cities = cityOptions.value.filter(matches)
+    const stations = stationOptions.value.filter(matches)
+    return [
+      ...(cities.length ? [{ label: '铁路城市 · 含市内各站', value: 'group:cities', options: cities }] : []),
+      ...(stations.length ? [{ label: '具体车站', value: 'group:stations', options: stations }] : []),
+    ]
+  }
+  const groups = new Map()
+  for (const city of cityOptions.value) {
+    const letter = city.pinyin[0]?.toUpperCase() || '#'
+    if (!groups.has(letter)) groups.set(letter, [])
+    groups.get(letter).push(city)
+  }
+  const grouped = Array.from(groups, ([label, options]) => ({ label, value: `group:${label}`, options }))
+  if (!grouped.length && stationOptions.value.length) grouped.push({ label: '具体车站', value: 'group:stations', options: stationOptions.value })
+  if (model.value?.id) {
+    const existing = optionsByKey.value.get(current.value)
+    if (grouped[0]?.value !== 'group:stations' || !existing) {
+      grouped.unshift({ label: '已选车站', value: 'group:selected', options: [existing || { label: model.value.name, value: current.value }] })
+    }
+  }
+  return grouped
 })
 
-async function search(keyword) {
-  request?.abort()
-  const active = new AbortController()
-  request = active
-  busy.value = true
-  failed.value = false
-  try {
-    const result = await api(`/stations?${new URLSearchParams({ keyword })}`, { signal: active.signal })
-    if (request === active) stations.value = result
-  } catch (error) {
-    if (request === active && error.name !== 'AbortError') {
-      failed.value = true
-      stations.value = []
-    }
-  } finally {
-    if (request === active) busy.value = false
-  }
+function pick(key) {
+  const option = optionsByKey.value.get(key)
+  if (option?.city) model.value = { city: option.city, name: option.label }
+  else if (option) model.value = { id: option.id, name: option.label }
+  else if (key !== current.value) model.value = null
 }
-
-function pick(id) {
-  model.value = options.value.find((item) => item.id === id) || null
-}
-
-onBeforeUnmount(() => request?.abort())
 </script>
 
 <template>
-  <ElSelect :model-value="model?.id" :aria-label="label" :loading="busy" placeholder="站名 / 拼音"
-            :no-match-text="failed ? '连接失败，请重试' : '没有匹配的车站'"
-            :no-data-text="failed ? '连接失败，请重试' : '没有匹配的车站'"
-            clearable filterable remote :remote-method="search" @update:model-value="pick"
-            @visible-change="(open) => { if (open) search('') }">
-    <ElOption v-for="station in options" :key="station.id" :label="station.name" :value="station.id">
-      <span>{{ station.name }}</span><span class="station-code">{{ station.code }}</span>
-    </ElOption>
-  </ElSelect>
+  <ElSelectV2 :model-value="current" :options="options" :aria-label="label" :loading="loading" :height="350"
+              :no-data-text="failure || '没有可选铁路城市'" :no-match-text="failure || '没有匹配的城市或车站'"
+              :placeholder="model?.name || '城市 / 车站 / 拼音'" filterable clearable default-first-option
+              :filter-method="(value) => keyword = value" @update:model-value="pick"
+              @visible-change="(open) => { if (!open) keyword = '' }">
+    <template #default="{ item }">
+      <span>{{ item.label }}</span>
+      <span v-if="item.code" class="station-code">{{ item.code }}</span>
+    </template>
+  </ElSelectV2>
 </template>

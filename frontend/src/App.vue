@@ -34,7 +34,7 @@ watch(() => router.currentRoute.value.path, () => {
 })
 
 function focusContent() {
-  content.value?.focus({ preventScroll: true })
+  if (!content.value?.contains(document.activeElement)) content.value?.focus({ preventScroll: true })
 }
 
 async function logout() {

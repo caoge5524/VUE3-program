@@ -10,7 +10,7 @@ from sqlalchemy.orm import aliased
 from .auth import AuthUser, Db
 from .catalog import seat_offer, station_location
 from .models import Draft, Inventory, Order, OrderPassenger, Run, RunStop, Schedule, Station
-from .rules import price_order, pricing_policy, railway_iso, utc_iso, utc_now
+from .rules import passenger_fare, price_order, pricing_policy, railway_iso, utc_iso, utc_now, validate_party
 from .schemas import DraftInput, SubmitInput
 
 router = APIRouter(tags=['booking'])
@@ -75,7 +75,9 @@ async def order_info(db: Db, order: Order) -> dict:
         'id': order.id, 'created_at': utc_iso(order.created_at),
         'ticket_fen': order.ticket_fen, 'insurance_fen': order.insurance_fen,
         'discount_fen': order.discount_fen, 'total_fen': order.total_fen,
-        'passengers': [{'name': passenger.name, 'demo_id_tail': passenger.demo_id_tail} for passenger in passengers],
+        'passengers': [{'name': passenger.name, 'demo_id_tail': passenger.demo_id_tail,
+                        'ticket_type': passenger.ticket_type, 'ticket_fen': passenger.ticket_fen}
+                       for passenger in passengers],
     }
 
 
@@ -181,13 +183,20 @@ async def submit(draft_id: UUID, payload: SubmitInput, db: Db, user: AuthUser):
     if draft.expires_at <= utc_now():
         raise HTTPException(410, '草稿已超时，请重新预订')
 
+    departure = await db.get(RunStop, (draft.run_id, draft.from_seq))
+    if departure is None or departure.departure_at is None:
+        raise HTTPException(404, '该乘车区间不存在')
+    try:
+        quantity = validate_party(payload.passengers, departure.departure_at.date())
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
     seat_class = payload.seat_class or draft.seat_class
     stock = (await db.scalars(interval(draft.run_id, draft.from_seq, draft.to_seq, seat_class)
                               .with_for_update())).all()
     # 获取库存锁可能等待，需要按获得锁后的时间再检查草稿有效期。
     if draft.expires_at <= utc_now():
         raise HTTPException(410, '草稿已超时，请重新预订')
-    quantity = len(payload.passengers)
     if len(stock) != draft.to_seq - draft.from_seq or any(row.remaining < quantity for row in stock):
         raise HTTPException(409, '该席别余票不足，请刷新后重选')
 
@@ -196,13 +205,15 @@ async def submit(draft_id: UUID, payload: SubmitInput, db: Db, user: AuthUser):
         row.remaining -= quantity
     draft.seat_class = seat_class
     fare = sum(row.fare_fen for row in stock)
+    fares = [passenger_fare(fare, passenger.ticket_type) for passenger in payload.passengers]
     order = Order(id=str(uuid4()), draft_id=draft.id, created_at=utc_now(),
-                  **price_order(fare, quantity, payload.insurance))
+                  **price_order(fares, quantity, payload.insurance))
     db.add(order)
     await db.flush()
     db.add_all([
-        OrderPassenger(order_id=order.id, position=index, name=p.name, demo_id_tail=p.demo_id[-4:])
-        for index, p in enumerate(payload.passengers, start=1)
+        OrderPassenger(order_id=order.id, position=index, name=p.name, demo_id_tail=p.demo_id[-4:],
+                       ticket_type=p.ticket_type, ticket_fen=amount)
+        for index, (p, amount) in enumerate(zip(payload.passengers, fares), start=1)
     ])
     await db.flush()
     receipt = await order_info(db, order)

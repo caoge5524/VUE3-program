@@ -141,3 +141,5 @@ class OrderPassenger(Base):
     position: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     name: Mapped[str] = mapped_column(String(40))
     demo_id_tail: Mapped[str] = mapped_column(String(4))
+    ticket_type: Mapped[str | None] = mapped_column(String(12))
+    ticket_fen: Mapped[int | None]

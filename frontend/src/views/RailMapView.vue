@@ -1,13 +1,12 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import RailNetworkMap from '@/components/RailNetworkMap.vue'
 import { useApiResource } from '@/composables/useApiResource'
 import { clock, dayDelta, shortDate } from '@/format'
 import './rail-map.css'
 
 const route = useRoute()
-const router = useRouter()
 const heading = ref()
 const activeStop = ref(null)
 const orderId = computed(() => typeof route.query.order === 'string' ? route.query.order : '')
@@ -111,7 +110,7 @@ function selectStop(stop) {
         </nav>
       </aside>
       <div class="rail-map-column">
-        <RailNetworkMap :network="network" :journey="journey" :active-stop="activeStop" />
+        <RailNetworkMap :network="network" :journey="journey" :active-stop="activeStop" @select-stop="activeStop = $event" />
         <div class="rail-map-foot">
           <span>路线按时刻表的相邻车站绘制 · 底图 Natural Earth</span>
           <span v-if="networkFailure" role="alert">铁路网络加载失败 <button class="text-button accent-link" type="button" @click="reloadNetwork">重试</button></span>
