@@ -14,6 +14,7 @@ const busy = ref(false)
 const failure = ref('')
 const formRef = ref()
 const remaining = ref(0)
+const pastTravelDate = ref(false)
 let passengerKey = 0
 const newPassenger = () => ({ key: ++passengerKey, name: '', demo_id: '', ticket_type: 'adult', birth_date: '', entitlement_confirmed: false })
 const form = reactive({ seat_class: '', insurance: false, passengers: [newPassenger()] })
@@ -51,10 +52,13 @@ function startTimer(data) {
   clearInterval(timer)
   // 以服务端时间差为基准，后续用单调时钟计算已过时长。
   const atLoad = performance.now()
-  const milliseconds = Date.parse(data.expires_at) - Date.parse(data.server_time)
+  const serverTime = Date.parse(data.server_time)
+  const expiresAt = Date.parse(data.expires_at)
   function update() {
-    remaining.value = Math.max(0, Math.ceil((milliseconds - (performance.now() - atLoad)) / 1000))
-    if (!remaining.value) clearInterval(timer)
+    const now = serverTime + (performance.now() - atLoad)
+    remaining.value = Math.max(0, Math.ceil((expiresAt - now) / 1000))
+    pastTravelDate.value = travelDate.value < railwayDate(now)
+    if (pastTravelDate.value || !remaining.value) clearInterval(timer)
   }
   if (!data.order) {
     timer = setInterval(update, 250)
@@ -70,6 +74,7 @@ watch(() => route.params.draftId, async (id) => {
   request = active
   loading.value = true
   failure.value = ''
+  pastTravelDate.value = false
   draft.value = null
   Object.assign(form, { seat_class: '', insurance: false, passengers: [newPassenger()] })
   try {
@@ -106,7 +111,7 @@ function fillDemo() {
 }
 
 async function submit() {
-  if (busy.value || !remaining.value || !(await formRef.value.validate().catch(() => false))) return
+  if (busy.value || pastTravelDate.value || !remaining.value || !(await formRef.value.validate().catch(() => false))) return
   if (!selected.value || selected.value.remaining < paidSeats.value) {
     failure.value = '该席别余票不足，请选择其他席别或减少人数'
     return
@@ -148,7 +153,8 @@ onBeforeUnmount(() => {
       <div class="page-heading">
         <div><h1>{{ draft.order ? '模拟订单已确认' : '填写订单' }}</h1><p>{{ draft.trip.source_label }} · 演示班次</p></div>
         <div v-if="!draft.order" class="timer" :class="{ 'timer-expired': !remaining }">
-          <span>{{ remaining ? '提交剩余时间' : '草稿已超时' }}</span><strong>{{ countdown }}</strong>
+          <span>{{ pastTravelDate ? '乘车日期已过' : remaining ? '提交剩余时间' : '草稿已超时' }}</span>
+          <strong v-if="!pastTravelDate">{{ countdown }}</strong>
         </div>
       </div>
       <div class="panel booking-trip">
@@ -206,8 +212,9 @@ onBeforeUnmount(() => {
           <div class="insurance-field"><ElCheckbox v-model="form.insurance" :disabled="busy">添加演示保险（{{ money(draft.pricing.insurance_fen_per_person) }}/占座旅客）</ElCheckbox></div>
           <p v-if="hasChildren" class="fare-note">按乘车日计算年龄。儿童须与持票成年人同行，请同时填写同行成人的出生日期。</p>
           <ElAlert v-if="failure" class="form-alert" :title="failure" type="warning" :closable="false" show-icon />
-          <ElAlert v-if="!remaining && !failure" class="form-alert" title="订单草稿已超时，请返回查询页重新预订。" type="warning" :closable="false" />
-          <ElButton size="large" type="primary" native-type="submit" :disabled="!remaining || !selected?.remaining" :loading="busy">确认模拟订单</ElButton>
+          <ElAlert v-if="pastTravelDate" class="form-alert" title="乘车日期已过，请返回查询页选择今天或之后的班次。" type="warning" :closable="false" />
+          <ElAlert v-else-if="!remaining && !failure" class="form-alert" title="订单草稿已超时，请返回查询页重新预订。" type="warning" :closable="false" />
+          <ElButton size="large" type="primary" native-type="submit" :disabled="pastTravelDate || !remaining || !selected?.remaining" :loading="busy">确认模拟订单</ElButton>
         </ElForm>
         <aside class="panel price-panel" aria-label="费用明细">
           <h2>费用明细</h2>

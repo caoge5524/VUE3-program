@@ -7,7 +7,7 @@ import { api } from '@/api'
 import { useApiResource } from '@/composables/useApiResource'
 import StationPicker from '@/components/StationPicker.vue'
 import TripTimes from '@/components/TripTimes.vue'
-import { clock, duration, money, shortDate, today } from '@/format'
+import { clock, duration, money, railwayDate, shortDate, today } from '@/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -26,6 +26,10 @@ const presetBusy = ref(false)
 const stopDialog = ref(false)
 const stopState = reactive({ data: null, title: '', loading: false, error: '' })
 const page = computed(() => Math.max(1, Number(route.query.page) || 1))
+const currentDay = ref(today())
+const dayTimer = window.setInterval(() => { currentDay.value = today() }, 1000)
+const historicalResults = computed(() => rows.value.length > 0
+  && railwayDate(rows.value[0].departure_at) < currentDay.value)
 let searchRequest
 let stopRequest
 
@@ -158,6 +162,8 @@ async function showStops(row) {
 
 async function reserve(row, seat) {
   if (reserving.value) return
+  currentDay.value = today()
+  if (historicalResults.value) return
   bookingError.value = ''
   reserving.value = `${row.run_id}-${row.from_seq}-${row.to_seq}-${seat.seat_class}`
   try {
@@ -173,6 +179,7 @@ async function reserve(row, seat) {
 }
 
 onBeforeUnmount(() => {
+  window.clearInterval(dayTimer)
   searchRequest?.abort()
   stopRequest?.abort()
 })
@@ -221,6 +228,7 @@ onBeforeUnmount(() => {
     </div>
     <template v-else-if="rows.length">
       <div class="results-heading"><h2>{{ form.origin.name }} → {{ form.destination.name }}</h2><span>{{ shortDate(rows[0].departure_at) }} · {{ total }} 个班次</span></div>
+      <ElAlert v-if="historicalResults" class="form-alert" title="这些班次的乘车日期已过。请选择今天或之后的日期预订。" type="info" :closable="false" show-icon />
       <ul class="train-results">
         <li v-for="row in rows" :key="`${row.run_id}-${row.from_seq}-${row.to_seq}`" class="train-row panel">
           <div class="train-code"><strong>{{ row.code }}</strong><button class="text-button accent-link" type="button" @click="showStops(row)">沿途经停</button></div>
@@ -229,9 +237,10 @@ onBeforeUnmount(() => {
             <div v-for="seat in row.seats" :key="seat.seat_class" class="seat-row">
               <div><strong>{{ seat.label }}</strong><small :class="{ 'sold-out': !seat.remaining }">{{ seat.remaining ? `余 ${seat.remaining} 张` : '售罄' }}</small></div>
               <span>{{ money(seat.fare_fen) }}</span>
-              <ElButton size="small" type="primary" :disabled="!seat.remaining || Boolean(reserving)"
+              <ElButton size="small" type="primary" :disabled="historicalResults || !seat.remaining || Boolean(reserving)"
                         :loading="reserving === `${row.run_id}-${row.from_seq}-${row.to_seq}-${seat.seat_class}`"
-                        :aria-label="`预订 ${row.code} ${seat.label}`" @click="reserve(row, seat)">预订</ElButton>
+                        :aria-label="`${historicalResults ? '已过期' : '预订'} ${row.code} ${seat.label}`"
+                        @click="reserve(row, seat)">{{ historicalResults ? '已过期' : '预订' }}</ElButton>
             </div>
           </div>
         </li>

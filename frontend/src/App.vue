@@ -1,6 +1,6 @@
 <script setup>
 // 应用外壳统一提供导航、当前用户和退出登录入口。
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElConfigProvider } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
@@ -13,7 +13,6 @@ const notice = ref('')
 const leaving = ref(false)
 const starting = ref(true)
 const showTrain = ref(false)
-const transitionKey = ref(0)
 const content = ref()
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -22,15 +21,11 @@ onMounted(async () => {
     await router.isReady()
     if (router.currentRoute.value.name === 'login' && !reducedMotion.matches) {
       showTrain.value = true
-      await new Promise((resolve) => window.setTimeout(resolve, 920))
+      await new Promise((resolve) => window.setTimeout(resolve, 1400))
     }
   } finally {
     starting.value = false
   }
-})
-
-watch(() => router.currentRoute.value.path, () => {
-  if (!starting.value) transitionKey.value++
 })
 
 function focusContent() {
@@ -79,7 +74,7 @@ async function logout() {
       <p v-if="notice" class="site-width global-error" role="alert">{{ notice }}</p>
       <main id="content" ref="content" tabindex="-1" class="site-main">
         <RouterView v-slot="{ Component, route }">
-          <Transition name="rail-route" mode="out-in" @after-enter="focusContent">
+          <Transition name="rail-route" mode="out-in" @enter="focusContent">
             <div :key="route.path"><component :is="Component" /></div>
           </Transition>
         </RouterView>
@@ -90,7 +85,6 @@ async function logout() {
           <span>历史时刻表 / 模拟票价与库存</span>
         </div>
       </footer>
-      <div v-if="transitionKey" :key="transitionKey" class="route-curtain" aria-hidden="true"></div>
     </template>
   </ElConfigProvider>
 </template>

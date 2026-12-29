@@ -70,7 +70,7 @@ async def submit(client, draft, passengers=None):
     })
 
 
-async def booking_checks(app, client, run, stations):
+async def booking_checks(app, client, run, stations, monkeypatch):
     first_leg = await client.get('/api/v1/trains', params={
         'origin': stations[0], 'destination': stations[1], 'date': '2030-01-01',
     })
@@ -80,6 +80,19 @@ async def booking_checks(app, client, run, stations):
         'available': 'true', 'seat_class': 'second', 'sort': 'duration',
     })
     assert second_leg.json()['items'][0]['departure_at'] == '2030-01-02T00:25:00+08:00'
+
+    midnight_draft = await create_draft(client, run, end=2)
+    with monkeypatch.context() as after_midnight:
+        after_midnight.setattr('app.orders.railway_today', lambda: date(2030, 1, 2))
+        past = await client.post('/api/v1/booking-drafts', json={
+            'run_id': run, 'seat_class': 'second', 'from_seq': 1, 'to_seq': 2,
+        })
+        assert past.status_code == 409 and '乘车日期已过' in past.json()['detail']
+        rejected = await submit(client, midnight_draft)
+        assert rejected.status_code == 409 and '乘车日期已过' in rejected.json()['detail']
+        await create_draft(client, run, start=2, end=3)
+        async with app.state.sessions() as db:
+            assert (await db.get(Inventory, (run, 'second', 1))).remaining == 5
 
     expired = await create_draft(client, run)
     async with app.state.sessions.begin() as db:
@@ -137,6 +150,7 @@ def test_mysql_booking(monkeypatch):
         pytest.fail('The integration test requires an isolated database ending in _test')
     monkeypatch.setenv('DATABASE_URL', url)
     monkeypatch.setenv('SESSION_COOKIE_SECURE', 'false')
+    monkeypatch.setattr('app.orders.railway_today', lambda: date(2030, 1, 1))
 
     async def check():
         app = create_app()
@@ -159,7 +173,7 @@ def test_mysql_booking(monkeypatch):
                     updated = await client.patch('/api/v1/profile', json={'display_name': '  新显示名称  '})
                     assert updated.json() == {'username': username, 'display_name': '新显示名称'}
                     assert (await client.get('/api/v1/auth/me')).json() == updated.json()
-                    order_id = await booking_checks(app, client, run, stations)
+                    order_id = await booking_checks(app, client, run, stations, monkeypatch)
 
                     orders = (await client.get('/api/v1/orders')).json()
                     assert orders['total'] == len(orders['items']) == 6

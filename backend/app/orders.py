@@ -1,6 +1,6 @@
 """创建和读取订单草稿，提交时原子扣减区段库存并保存订单。"""
 
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query
@@ -10,12 +10,17 @@ from sqlalchemy.orm import aliased
 from .auth import AuthUser, Db
 from .catalog import seat_offer, station_location
 from .models import Draft, Inventory, Order, OrderPassenger, Run, RunStop, Schedule, Station
-from .rules import passenger_fare, price_order, pricing_policy, railway_iso, utc_iso, utc_now, validate_party
+from .rules import passenger_fare, price_order, pricing_policy, railway_iso, railway_today, utc_iso, utc_now, validate_party
 from .schemas import DraftInput, SubmitInput
 
 router = APIRouter(tags=['booking'])
 DRAFT_LIFETIME = timedelta(minutes=15)
 ORDER_PAGE_SIZE = 12
+
+
+def ensure_bookable_date(travel_date: date):
+    if travel_date < railway_today():
+        raise HTTPException(409, '乘车日期已过，仅可预订今天及以后的车票')
 
 
 def interval(run_id: int, start: int, end: int, seat_class: str):
@@ -139,8 +144,9 @@ async def order_route(order_id: UUID, db: Db, user: AuthUser):
 
 @router.post('/booking-drafts', status_code=201)
 async def create_draft(payload: DraftInput, db: Db, user: AuthUser):
-    await trip_info(db, payload.run_id, payload.from_seq, payload.to_seq)
+    trip = await trip_info(db, payload.run_id, payload.from_seq, payload.to_seq)
     stock = (await db.scalars(interval(payload.run_id, payload.from_seq, payload.to_seq, payload.seat_class))).all()
+    ensure_bookable_date(datetime.fromisoformat(trip['departure_at']).date())
     if len(stock) != payload.to_seq - payload.from_seq or any(row.remaining <= 0 for row in stock):
         raise HTTPException(409, '该席别余票不足')
     draft = Draft(id=str(uuid4()), user_id=user.id, expires_at=utc_now() + DRAFT_LIFETIME, **payload.model_dump())
@@ -186,17 +192,20 @@ async def submit(draft_id: UUID, payload: SubmitInput, db: Db, user: AuthUser):
     departure = await db.get(RunStop, (draft.run_id, draft.from_seq))
     if departure is None or departure.departure_at is None:
         raise HTTPException(404, '该乘车区间不存在')
+    travel_date = departure.departure_at.date()
+    ensure_bookable_date(travel_date)
     try:
-        quantity = validate_party(payload.passengers, departure.departure_at.date())
+        quantity = validate_party(payload.passengers, travel_date)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
     seat_class = payload.seat_class or draft.seat_class
     stock = (await db.scalars(interval(draft.run_id, draft.from_seq, draft.to_seq, seat_class)
                               .with_for_update())).all()
-    # 获取库存锁可能等待，需要按获得锁后的时间再检查草稿有效期。
+    # 等待库存锁可能跨过草稿截止时间或中国标准时间的午夜。
     if draft.expires_at <= utc_now():
         raise HTTPException(410, '草稿已超时，请重新预订')
+    ensure_bookable_date(travel_date)
     if len(stock) != draft.to_seq - draft.from_seq or any(row.remaining < quantity for row in stock):
         raise HTTPException(409, '该席别余票不足，请刷新后重选')
 

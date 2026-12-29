@@ -205,33 +205,121 @@ h2 { font-size: 1.18rem; }
 .profile-form h2 { margin-bottom: 21px; }
 .success-message { color: var(--blue); font-size: .85rem; }
 
-/* 冷启动动车与站内滑动遮罩。 */
-.train-splash { position: fixed; inset: 0; z-index: 111; display: grid; justify-items: center; align-content: center; gap: 23px; background: var(--deep); color: white; font-size: .88rem; letter-spacing: .12em; }
-.splash-platform { position: relative; overflow: hidden; width: min(100%, 720px); height: 105px; background: radial-gradient(ellipse at center, #28675880, transparent 70%); }
-.splash-lines { position: absolute; bottom: 13px; inset-inline: 0; height: 7px; border-block: 1px solid #97c4af; opacity: .58; }
-.splash-train { display: flex; gap: 3px; position: absolute; bottom: 20px; left: 0; width: 86%; height: 42px; animation: bullet-train 850ms cubic-bezier(.17, .6, .55, .95) both; filter: drop-shadow(0 5px 8px #071f1e80); }
-.splash-car, .splash-engine { position: relative; display: block; background: linear-gradient(#eff8f5 0 59%, #278770 60% 67%, #d9ebe3 68% 83%, #597975 84%); }
-.splash-car { flex: 1; border-radius: 11px 4px 3px 2px; }
-.splash-engine { flex: 1.58; clip-path: polygon(0 0, 53% 0, 65% 6%, 79% 25%, 90% 53%, 100% 77%, 98% 91%, 87% 99%, 0 100%); }
-.splash-car::before, .splash-engine::before { content: ''; position: absolute; top: 9px; left: 11px; height: 10px; border-radius: 3px; }
-.splash-car::before { right: 7px; background: repeating-linear-gradient(90deg, #173d42 0 14px, transparent 14px 20px); }
-.splash-engine::before { right: 30%; background: linear-gradient(90deg, #173d42 0 72%, transparent 73% 80%, #173d42 81%); transform: skewX(24deg); }
-@keyframes bullet-train { from { transform: translateX(-103%); } to { transform: translateX(125%); } }
-.splash-leave-active { transition: opacity 160ms ease; pointer-events: none; }
-.splash-leave-to { opacity: 0; }
-.route-curtain { position: fixed; inset: 0; z-index: 110; pointer-events: none; background: linear-gradient(180deg, #163e38, #155847 98%, #bfe78d 98%); animation: station-curtain 470ms cubic-bezier(.65, 0, .38, 1) both; }
-@keyframes station-curtain {
-  0% { visibility: visible; transform: translateY(-105%); }
-  34%, 41% { transform: translateY(0); }
-  100% { visibility: hidden; transform: translateY(105%); }
+/* 冷启动用隧道的消失点连接列车进场与登录页。 */
+.train-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 111;
+  overflow: hidden;
+  isolation: isolate;
+  color: #f1faf4;
+  background: #061817;
 }
-.rail-route-leave-active { transition: opacity 160ms ease; }
-.rail-route-enter-active { transition: opacity 290ms ease; }
-.rail-route-leave-to, .rail-route-enter-from { opacity: 0; }
+.splash-scene {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 60%, #8bd3b5 0, #2b695c 9%, #103735 27%, #061817 67%);
+}
+.splash-tunnel { position: absolute; inset: 0; }
+.splash-tunnel i {
+  position: absolute;
+  top: 60%;
+  left: 50%;
+  width: max(92vw, 78vh);
+  height: 104vh;
+  border: clamp(3px, 1.2vw, 14px) solid #79bdac52;
+  border-radius: 49% 49% 8% 8%;
+  box-shadow: inset 0 0 36px #51bd9c38, 0 0 0 18px #082724b3;
+  animation: tunnel-approach 1400ms cubic-bezier(.42, .06, .75, .66) both;
+}
+.splash-tunnel i:nth-child(1) { --arch-start: .44; --arch-end: 1.55; }
+.splash-tunnel i:nth-child(2) { --arch-start: .27; --arch-end: .99; }
+.splash-tunnel i:nth-child(3) { --arch-start: .13; --arch-end: .59; }
+.splash-tracks {
+  position: absolute;
+  inset: 60% 0 -1px;
+  background: repeating-linear-gradient(0deg, #557e73 0 2px, #102d29 2px 15px);
+  clip-path: polygon(49% 0, 51% 0, 94% 100%, 6% 100%);
+  mask-image: linear-gradient(transparent, #000 70%);
+}
+.splash-tracks::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#b4e4cc, #57978a);
+  clip-path: polygon(49.5% 0, 20% 100%, 18% 100%, 49.2% 0, 50.8% 0, 82% 100%, 80% 100%, 50.5% 0);
+}
+.splash-train {
+  position: absolute;
+  top: 60%;
+  left: 50%;
+  width: clamp(120px, 24vmin, 225px);
+  aspect-ratio: 1.23;
+  border-radius: 47% 47% 29% 29% / 58% 58% 26% 26%;
+  background: linear-gradient(100deg, #537d7a, #f0fff7 44%, #c0d8d1 71%, #416c67);
+  box-shadow: inset 0 -22px 0 #254e4b, 0 13px 24px #020b0a9c;
+  animation: train-approach 1400ms cubic-bezier(.53, .03, .82, .65) both;
+}
+.splash-train i {
+  position: absolute;
+  inset: 20% 19% 45%;
+  border-radius: 48% 48% 20% 20% / 38% 38% 20% 20%;
+  background: linear-gradient(154deg, #294e52 20%, #12282b 65%, #3a6163);
+}
+.splash-train::before, .splash-train::after {
+  content: '';
+  position: absolute;
+  top: 63%;
+  width: 15%;
+  height: 5%;
+  border-radius: 999px;
+  background: #f1ffd7;
+  box-shadow: 0 0 18px 6px #dbffb28c;
+}
+.splash-train::before { left: 13%; transform: rotate(10deg); }
+.splash-train::after { right: 13%; transform: rotate(-10deg); }
+.splash-title {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: clamp(44px, 16vh, 160px) 20px 16vh;
+  display: grid;
+  justify-items: center;
+  gap: 13px;
+  background: linear-gradient(#061817, #061817cf 50%, transparent);
+  animation: splash-title-in 860ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.splash-title strong { font-size: clamp(2.4rem, 8vw, 6.5rem); line-height: 1.12; letter-spacing: .12em; text-indent: .12em; }
+.splash-title span { color: #b7d8c9; font-size: .83rem; letter-spacing: .18em; }
+@keyframes tunnel-approach {
+  from { transform: translate(-50%, -54%) scale(var(--arch-start)); }
+  to { transform: translate(-50%, -54%) scale(var(--arch-end)); }
+}
+@keyframes train-approach {
+  0% { transform: translate(-50%, -85%) scale(.08); }
+  65% { transform: translate(-50%, -62%) scale(.84); }
+  100% { transform: translate(-50%, 65%) scale(4.3); }
+}
+@keyframes splash-title-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.splash-leave-active {
+  transition: clip-path 460ms cubic-bezier(.76, 0, .24, 1), opacity 460ms ease-in;
+  clip-path: inset(0 0 0);
+  pointer-events: none;
+}
+.splash-leave-to { clip-path: inset(0 0 100%); opacity: .75; }
+
+/* 导航栏固定在原位，正文沿同一方向交接。 */
+.rail-route-leave-active, .rail-route-enter-active { transform-origin: top center; }
+.rail-route-leave-active { transition: opacity 120ms ease-in, transform 120ms ease-in; pointer-events: none; }
+.rail-route-enter-active { transition: opacity 300ms ease-out, transform 380ms cubic-bezier(.22, 1, .36, 1); }
+.rail-route-leave-to { opacity: 0; transform: translateY(-8px) scale(.995); }
+.rail-route-enter-from { opacity: 0; transform: translateY(18px) scale(.988); }
 @media (prefers-reduced-motion: reduce) {
-  .route-curtain { display: none; }
-  .splash-train { animation: none; }
+  .train-splash { display: none; }
   .splash-leave-active, .rail-route-leave-active, .rail-route-enter-active { transition: none; }
+  .rail-route-leave-to, .rail-route-enter-from { opacity: 1; transform: none; }
 }
 
 @media (max-width: 860px) {
