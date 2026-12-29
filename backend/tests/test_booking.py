@@ -1,0 +1,157 @@
+import asyncio
+import math
+import os
+import time
+from collections import Counter
+from datetime import date, datetime, timedelta
+from uuid import uuid4
+
+import httpx
+import pytest
+from sqlalchemy import delete, select, update
+from sqlalchemy.engine import make_url
+
+from app.auth import passwords
+from app.main import create_app
+from app.models import Draft, Inventory, Order, Run, RunStop, Schedule, Station, User
+from app.rules import utc_now
+
+LOGIN_PASSWORD = 'FixtureDemo123!'
+PASSENGER = {'name': '测试乘客', 'demo_id': 'DEMO123456'}
+
+
+async def seed(app, key):
+    async with app.state.sessions.begin() as db:
+        user = User(username=f'test_{key}', display_name='测试用户', password_hash=passwords.hash(LOGIN_PASSWORD))
+        schedule = Schedule(code='T9001', category='测试', source_key=key, source_label='测试', service_days='ALL')
+        stations = [Station(code=f'{key}{i}', name=f'测试站{i}', pinyin=f'test{i}', initials=f't{i}') for i in range(3)]
+        db.add_all([user, schedule, *stations])
+        await db.flush()
+        run = Run(schedule_id=schedule.id, service_date=date(2030, 1, 1))
+        db.add(run)
+        await db.flush()
+        db.add_all([
+            RunStop(run_id=run.id, seq=1, station_id=stations[0].id, departure_at=datetime(2030, 1, 1, 23, 50)),
+            RunStop(run_id=run.id, seq=2, station_id=stations[1].id, arrival_at=datetime(2030, 1, 2, 0, 20),
+                    departure_at=datetime(2030, 1, 2, 0, 25)),
+            RunStop(run_id=run.id, seq=3, station_id=stations[2].id, arrival_at=datetime(2030, 1, 2, 1, 0)),
+            Inventory(run_id=run.id, seat_class='second', segment_seq=1, remaining=5, fare_fen=6000),
+            Inventory(run_id=run.id, seat_class='second', segment_seq=2, remaining=5, fare_fen=5000),
+            Inventory(run_id=run.id, seat_class='first', segment_seq=1, remaining=5, fare_fen=8500),
+            Inventory(run_id=run.id, seat_class='first', segment_seq=2, remaining=1, fare_fen=7500),
+        ])
+        return user.id, schedule.id, run.id, [station.id for station in stations], user.username
+
+
+async def remove_fixture(app, user, schedule, run, stations):
+    async with app.state.sessions.begin() as db:
+        drafts = select(Draft.id).where(Draft.run_id == run)
+        await db.execute(delete(Order).where(Order.draft_id.in_(drafts)))
+        await db.execute(delete(Draft).where(Draft.run_id == run))
+        await db.execute(delete(Run).where(Run.id == run))
+        await db.execute(delete(Schedule).where(Schedule.id == schedule))
+        await db.execute(delete(Station).where(Station.id.in_(stations)))
+        await db.execute(delete(User).where(User.id == user))
+
+
+async def create_draft(client, run, seat='second', start=1, end=3):
+    response = await client.post('/api/v1/booking-drafts', json={
+        'run_id': run, 'seat_class': seat, 'from_seq': start, 'to_seq': end,
+    })
+    assert response.status_code == 201, response.text
+    return response.json()['id']
+
+
+async def submit(client, draft, passengers=None):
+    return await client.post(f'/api/v1/booking-drafts/{draft}/submit', json={
+        'passengers': passengers or [PASSENGER], 'insurance': True,
+    })
+
+
+async def booking_checks(app, client, run, stations):
+    first_leg = await client.get('/api/v1/trains', params={
+        'origin': stations[0], 'destination': stations[1], 'date': '2030-01-01',
+    })
+    assert first_leg.json()['items'][0]['duration_minutes'] == 30
+    second_leg = await client.get('/api/v1/trains', params={
+        'origin': stations[1], 'destination': stations[2], 'date': '2030-01-02',
+        'available': 'true', 'seat_class': 'second', 'sort': 'duration',
+    })
+    assert second_leg.json()['items'][0]['departure_at'] == '2030-01-02T00:25:00+08:00'
+
+    expired = await create_draft(client, run)
+    async with app.state.sessions.begin() as db:
+        await db.execute(update(Draft).where(Draft.id == expired).values(expires_at=utc_now() - timedelta(seconds=1)))
+    assert (await submit(client, expired)).status_code == 410
+
+    draft_ids = [await create_draft(client, run) for _ in range(30)]
+    timings = []
+
+    async def timed_submit(draft):
+        start = time.perf_counter()
+        response = await submit(client, draft)
+        timings.append(time.perf_counter() - start)
+        return response
+
+    start = time.perf_counter()
+    responses = await asyncio.gather(*(timed_submit(draft) for draft in draft_ids))
+    elapsed = time.perf_counter() - start
+    statuses = Counter(response.status_code for response in responses)
+    assert statuses == {200: 5, 409: 25}, statuses
+    assert all(response.json()['total_fen'] == 10300 for response in responses if response.status_code == 200)
+    print(f'30 cross-segment HTTP submissions: {statuses}, {30 / elapsed:.1f} req/s, '
+          f'P95 {sorted(timings)[math.ceil(.95 * len(timings)) - 1] * 1000:.1f} ms')
+
+    async with app.state.sessions() as db:
+        stock = (await db.scalars(select(Inventory.remaining).where(Inventory.run_id == run,
+            Inventory.seat_class == 'second').order_by(Inventory.segment_seq))).all()
+    assert stock == [0, 0]
+
+    insufficient = await create_draft(client, run, 'first')
+    assert (await submit(client, insufficient, [PASSENGER, {'name': '第二乘客', 'demo_id': 'DEMO123457'}])).status_code == 409
+    async with app.state.sessions() as db:
+        stock = (await db.scalars(select(Inventory.remaining).where(Inventory.run_id == run,
+            Inventory.seat_class == 'first').order_by(Inventory.segment_seq))).all()
+    assert stock == [5, 1]
+
+    retries = await asyncio.gather(*(submit(client, insufficient) for _ in range(8)))
+    assert all(response.status_code == 200 for response in retries)
+    assert len({response.json()['id'] for response in retries}) == 1
+    async with app.state.sessions() as db:
+        stock = (await db.scalars(select(Inventory.remaining).where(Inventory.run_id == run,
+            Inventory.seat_class == 'first').order_by(Inventory.segment_seq))).all()
+    assert stock == [4, 0]
+    loaded = await client.get(f'/api/v1/booking-drafts/{insufficient}')
+    assert loaded.json()['order']['id'] == retries[0].json()['id']
+
+
+def test_mysql_booking(monkeypatch):
+    url = os.getenv('TEST_DATABASE_URL')
+    if not url:
+        pytest.skip('Set TEST_DATABASE_URL to a migrated MySQL test database')
+    database = make_url(url).database or ''
+    if not database.endswith('_test'):
+        pytest.fail('The integration test requires an isolated database ending in _test')
+    monkeypatch.setenv('DATABASE_URL', url)
+    monkeypatch.setenv('SESSION_COOKIE_SECURE', 'false')
+
+    async def check():
+        app = create_app()
+        async with app.router.lifespan_context(app):
+            key = uuid4().hex[:9]
+            user, schedule, run, stations, username = await seed(app, key)
+            try:
+                transport = httpx.ASGITransport(app=app)
+                async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
+                    assert (await client.get('/api/v1/stations')).status_code == 401
+                    login = await client.post('/api/v1/auth/login', json={'username': username, 'password': LOGIN_PASSWORD})
+                    assert login.status_code == 200
+                    assert 'HttpOnly' in login.headers['set-cookie']
+                    assert (await client.get('/api/v1/auth/me')).json()['username'] == username
+                    await booking_checks(app, client, run, stations)
+                    assert (await client.post('/api/v1/auth/logout')).status_code == 204
+                    assert (await client.get('/api/v1/auth/me')).status_code == 401
+            finally:
+                await remove_fixture(app, user, schedule, run, stations)
+
+    asyncio.run(check())
