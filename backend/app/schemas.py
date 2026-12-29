@@ -13,6 +13,10 @@ class LoginInput(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class ProfileInput(BaseModel):
+    display_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
 class DraftInput(BaseModel):
     run_id: int = Field(gt=0)
     from_seq: int = Field(gt=0)

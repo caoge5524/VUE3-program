@@ -9,6 +9,8 @@ export const clock = (value) => value ? dayjs(value).utcOffset(480).format('HH:m
 export const railwayDate = (value) => value ? dayjs(value).utcOffset(480).format('YYYY-MM-DD') : ''
 export const shortDate = (value) => dayjs(value).utcOffset(480).format('MM 月 DD 日')
 export const money = (fen) => `¥ ${(fen / 100).toFixed(2)}`
+export const seatLabel = (kind) => ({ first: '一等座', second: '二等座' })[kind] || kind
+export const dateTime = (value) => value ? dayjs(value).utcOffset(480).format('YYYY-MM-DD HH:mm') : '—'
 
 export function duration(minutes) {
   const hours = Math.floor(minutes / 60)

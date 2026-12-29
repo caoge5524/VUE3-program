@@ -35,10 +35,16 @@ export const useAuth = defineStore('auth', () => {
     clear()
   }
 
+  async function updateProfile(displayName) {
+    const currentUser = user.value
+    const profile = await api('/profile', { method: 'PATCH', body: { display_name: displayName } })
+    if (user.value === currentUser) user.value = profile
+  }
+
   function clear() {
     user.value = null
     restored = true
   }
 
-  return { user, restore, login, logout, clear }
+  return { user, restore, login, logout, updateProfile, clear }
 })

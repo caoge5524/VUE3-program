@@ -3,8 +3,9 @@
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy import func, select
+from sqlalchemy.orm import aliased
 
 from .auth import AuthUser, Db
 from .catalog import seat_offer
@@ -14,6 +15,7 @@ from .schemas import DraftInput, SubmitInput
 
 router = APIRouter(tags=['booking'])
 DRAFT_LIFETIME = timedelta(minutes=15)
+ORDER_PAGE_SIZE = 12
 
 
 def interval(run_id: int, start: int, end: int, seat_class: str):
@@ -43,12 +45,20 @@ async def trip_info(db: Db, run_id: int, start: int, end: int) -> dict:
     if len(rows) != 2 or rows[0][0].departure_at is None or rows[1][0].arrival_at is None:
         raise HTTPException(404, '该乘车区间不存在')
     (departure, origin, schedule), (arrival, destination, _) = rows
+    return trip_summary(run_id, schedule, departure, origin, arrival, destination)
+
+
+def trip_summary(run_id, schedule, departure, origin, arrival, destination):
     return {
         'run_id': run_id, 'code': schedule.code, 'source_label': schedule.source_label,
         'origin': origin.name, 'origin_id': origin.id,
         'destination': destination.name, 'destination_id': destination.id,
         'departure_at': railway_iso(departure.departure_at), 'arrival_at': railway_iso(arrival.arrival_at),
     }
+
+
+def owned_orders(user: AuthUser):
+    return select(Order, Draft).join(Draft, Draft.id == Order.draft_id).where(Draft.user_id == user.id)
 
 
 async def order_info(db: Db, order: Order) -> dict:
@@ -59,6 +69,47 @@ async def order_info(db: Db, order: Order) -> dict:
         'ticket_fen': order.ticket_fen, 'insurance_fen': order.insurance_fen,
         'discount_fen': order.discount_fen, 'total_fen': order.total_fen,
         'passengers': [{'name': passenger.name, 'demo_id_tail': passenger.demo_id_tail} for passenger in passengers],
+    }
+
+
+@router.get('/orders')
+async def list_orders(db: Db, user: AuthUser, page: int = Query(1, ge=1)):
+    owned = owned_orders(user)
+    total = await db.scalar(select(func.count()).select_from(owned.subquery()))
+    offset = (page - 1) * ORDER_PAGE_SIZE
+    if offset >= total:
+        return {'items': [], 'total': total, 'page_size': ORDER_PAGE_SIZE}
+    departure, arrival = aliased(RunStop), aliased(RunStop)
+    origin, destination = aliased(Station), aliased(Station)
+    rows = (await db.execute(
+        owned.add_columns(Schedule, departure, origin, arrival, destination)
+        .join(Run, Run.id == Draft.run_id).join(Schedule, Schedule.id == Run.schedule_id)
+        .join(departure, (departure.run_id == Draft.run_id) & (departure.seq == Draft.from_seq))
+        .join(origin, origin.id == departure.station_id)
+        .join(arrival, (arrival.run_id == Draft.run_id) & (arrival.seq == Draft.to_seq))
+        .join(destination, destination.id == arrival.station_id)
+        .order_by(Order.created_at.desc(), Order.id.desc()).limit(ORDER_PAGE_SIZE)
+        .offset(offset)
+    )).all()
+    return {
+        'items': [{
+            'id': order.id, 'created_at': utc_iso(order.created_at), 'total_fen': order.total_fen,
+            'seat_class': draft.seat_class,
+            'trip': trip_summary(draft.run_id, schedule, departure, origin, arrival, destination),
+        } for order, draft, schedule, departure, origin, arrival, destination in rows],
+        'total': total, 'page_size': ORDER_PAGE_SIZE,
+    }
+
+
+@router.get('/orders/{order_id}')
+async def read_order(order_id: UUID, db: Db, user: AuthUser):
+    row = (await db.execute(owned_orders(user).where(Order.id == str(order_id)))).one_or_none()
+    if row is None:
+        raise HTTPException(404, '订单不存在')
+    order, draft = row
+    return {
+        **await order_info(db, order), 'seat_class': draft.seat_class,
+        'trip': await trip_info(db, draft.run_id, draft.from_seq, draft.to_seq),
     }
 
 

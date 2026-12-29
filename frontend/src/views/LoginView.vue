@@ -42,9 +42,12 @@ async function submit() {
 <template>
   <section class="site-width login-layout">
     <div class="login-intro">
-      <p class="intro-kicker">铁路购票实训</p>
-      <h1>从查车次<br>到选席位</h1>
-      <p class="intro-text">登录后查询历史班次、查看沿途经停，并完成模拟购票。</p>
+      <div class="login-scene" aria-hidden="true"></div>
+      <div class="login-story">
+        <p class="intro-kicker"><span aria-hidden="true"></span> 铁路客运实训</p>
+        <h1>下一站，<br>即刻出发。</h1>
+        <p class="intro-text">从查询时刻、选择席位，到确认车票，<br class="story-break">体验一次完整的铁路购票。</p>
+      </div>
       <div class="sample-board" aria-label="历史班次示例">
         <div class="sample-top"><span>班次示例</span><strong>C1001</strong></div>
         <div class="sample-stops">
@@ -58,8 +61,8 @@ async function submit() {
     </div>
     <div class="login-card">
       <div class="login-card-title">
-        <h2>账号登录</h2>
-        <p>使用实训账号开始查询。</p>
+        <h2>欢迎登录</h2>
+        <p>使用实训账号查询车票、管理订单。</p>
       </div>
       <ElForm ref="formRef" :model="form" :rules="rules" label-position="top" size="large" @submit.prevent="submit">
         <ElFormItem label="账号" prop="username">
@@ -70,11 +73,11 @@ async function submit() {
                    placeholder="请输入密码" show-password />
         </ElFormItem>
         <ElAlert v-if="failure" class="form-alert" :title="failure" type="error" :closable="false" show-icon />
-        <ElButton class="full-button" type="primary" native-type="submit" :loading="busy">登 录</ElButton>
+        <ElButton class="full-button" type="primary" native-type="submit" :loading="busy">登录 <span aria-hidden="true">→</span></ElButton>
       </ElForm>
       <div class="login-demo">
-        <span>首次使用可填入演示账号</span>
-        <button class="text-button accent-link" type="button" :disabled="busy" @click="useDemo">填入账号</button>
+        <span>体验模拟购票</span>
+        <button class="text-button accent-link" type="button" :disabled="busy" @click="useDemo">填入演示账号</button>
       </div>
     </div>
   </section>

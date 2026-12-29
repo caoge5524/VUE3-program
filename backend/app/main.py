@@ -51,7 +51,7 @@ def create_app():
             await db.execute(text('SELECT 1'))
         return {'status': 'ok'}
 
-    for router in (auth.router, catalog.router, orders.router):
+    for router in (auth.router, auth.profile_router, catalog.router, orders.router):
         app.include_router(router, prefix='/api/v1')
     return app
 

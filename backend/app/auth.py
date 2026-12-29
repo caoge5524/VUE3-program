@@ -15,9 +15,10 @@ from starlette.concurrency import run_in_threadpool
 from .db import get_db
 from .models import LoginSession, User
 from .rules import utc_now
-from .schemas import LoginInput
+from .schemas import LoginInput, ProfileInput
 
 router = APIRouter(prefix='/auth', tags=['authentication'])
+profile_router = APIRouter(tags=['authentication'])
 Db = Annotated[AsyncSession, Depends(get_db)]
 COOKIE = 'railway_session'
 SESSION_AGE = timedelta(hours=8)
@@ -82,6 +83,13 @@ async def login(payload: LoginInput, request: Request, response: Response, db: D
 
 @router.get('/me')
 async def me(user: AuthUser):
+    return user_info(user)
+
+
+@profile_router.patch('/profile')
+async def update_profile(payload: ProfileInput, user: AuthUser, db: Db):
+    user.display_name = payload.display_name
+    await db.commit()
     return user_info(user)
 
 

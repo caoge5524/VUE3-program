@@ -4,7 +4,8 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElAlert, ElButton, ElCheckbox, ElForm, ElFormItem, ElInput, ElOption, ElSelect } from 'element-plus'
 import { api } from '@/api'
-import { clock, dayDelta, money, railwayDate, shortDate } from '@/format'
+import TripTimes from '@/components/TripTimes.vue'
+import { money, railwayDate, shortDate } from '@/format'
 
 const route = useRoute()
 const draft = ref(null)
@@ -140,17 +141,16 @@ onBeforeUnmount(() => {
       </div>
       <div class="panel booking-trip">
         <div class="train-code"><strong>{{ draft.trip.code }}</strong><span>{{ shortDate(draft.trip.departure_at) }}</span></div>
-        <div class="train-times">
-          <div><strong>{{ clock(draft.trip.departure_at) }}</strong><span>{{ draft.trip.origin }}</span></div>
-          <div class="duration"><i aria-hidden="true"></i></div>
-          <div><strong>{{ clock(draft.trip.arrival_at) }}<sup v-if="dayDelta(draft.trip.departure_at, draft.trip.arrival_at)">+{{ dayDelta(draft.trip.departure_at, draft.trip.arrival_at) }}</sup></strong><span>{{ draft.trip.destination }}</span></div>
-        </div>
+        <TripTimes :trip="draft.trip" />
       </div>
       <div v-if="draft.order" class="panel receipt" role="status">
         <h2>订单详情</h2><p class="order-number">订单号 {{ draft.order.id }}</p>
         <ul><li v-for="(person, index) in draft.order.passengers" :key="index">{{ person.name }} · 编号尾号 {{ person.demo_id_tail }}</li></ul>
         <p class="receipt-price">订单合计 <strong>{{ money(draft.order.total_fen) }}</strong></p>
-        <RouterLink class="action-link" :to="{ name: 'trains', query: returnQuery }">继续查询车票</RouterLink>
+        <div class="receipt-actions">
+          <RouterLink class="primary-link" :to="{ name: 'order', params: { orderId: draft.order.id } }">查看订单详情</RouterLink>
+          <RouterLink class="action-link" :to="{ name: 'trains', query: returnQuery }">继续查询车票</RouterLink>
+        </div>
       </div>
       <div v-else class="booking-layout">
         <ElForm ref="formRef" class="panel passenger-panel" :model="form" label-position="top" @submit.prevent="submit">

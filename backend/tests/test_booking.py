@@ -123,6 +123,7 @@ async def booking_checks(app, client, run, stations):
     assert stock == [4, 0]
     loaded = await client.get(f'/api/v1/booking-drafts/{insufficient}')
     assert loaded.json()['order']['id'] == retries[0].json()['id']
+    return retries[0].json()['id']
 
 
 def test_mysql_booking(monkeypatch):
@@ -144,11 +145,44 @@ def test_mysql_booking(monkeypatch):
                 transport = httpx.ASGITransport(app=app)
                 async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
                     assert (await client.get('/api/v1/stations')).status_code == 401
+                    assert (await client.get('/api/v1/orders')).status_code == 401
+                    assert (await client.patch('/api/v1/profile', json={'display_name': '新名称'})).status_code == 401
                     login = await client.post('/api/v1/auth/login', json={'username': username, 'password': LOGIN_PASSWORD})
                     assert login.status_code == 200
                     assert 'HttpOnly' in login.headers['set-cookie']
                     assert (await client.get('/api/v1/auth/me')).json()['username'] == username
-                    await booking_checks(app, client, run, stations)
+                    assert (await client.get('/api/v1/orders')).json() == {'items': [], 'total': 0, 'page_size': 12}
+                    assert (await client.patch('/api/v1/profile', json={'display_name': '   '})).status_code == 422
+                    updated = await client.patch('/api/v1/profile', json={'display_name': '  新显示名称  '})
+                    assert updated.json() == {'username': username, 'display_name': '新显示名称'}
+                    assert (await client.get('/api/v1/auth/me')).json() == updated.json()
+                    order_id = await booking_checks(app, client, run, stations)
+
+                    orders = (await client.get('/api/v1/orders')).json()
+                    assert orders['total'] == len(orders['items']) == 6
+                    summary = next(item for item in orders['items'] if item['id'] == order_id)
+                    assert summary['seat_class'] == 'first' and summary['trip']['destination'] == '测试站2'
+                    assert (await client.get('/api/v1/orders?page=2')).json()['items'] == []
+                    assert (await client.get('/api/v1/orders?page=0')).status_code == 422
+                    detail = (await client.get(f'/api/v1/orders/{order_id}')).json()
+                    assert detail['total_fen'] == summary['total_fen']
+                    assert detail['trip'] == summary['trip']
+                    assert detail['passengers'] == [{'name': '测试乘客', 'demo_id_tail': '3456'}]
+
+                    other_username = f'other_{key}'
+                    async with app.state.sessions.begin() as db:
+                        db.add(User(username=other_username, display_name='另一用户', password_hash=passwords.hash(LOGIN_PASSWORD)))
+                    try:
+                        async with httpx.AsyncClient(transport=transport, base_url='http://test') as other:
+                            login = await other.post('/api/v1/auth/login', json={'username': other_username, 'password': LOGIN_PASSWORD})
+                            assert login.status_code == 200
+                            assert (await other.get('/api/v1/orders')).json()['items'] == []
+                            assert (await other.get(f'/api/v1/orders/{order_id}')).status_code == 404
+                            assert (await other.get('/api/v1/auth/me')).json()['display_name'] == '另一用户'
+                    finally:
+                        async with app.state.sessions.begin() as db:
+                            await db.execute(delete(User).where(User.username == other_username))
+
                     assert (await client.post('/api/v1/auth/logout')).status_code == 204
                     assert (await client.get('/api/v1/auth/me')).status_code == 401
             finally:

@@ -5,7 +5,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElAlert, ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElOption, ElPagination, ElSelect } from 'element-plus'
 import { api } from '@/api'
 import StationPicker from '@/components/StationPicker.vue'
-import { clock, dayDelta, duration, money, shortDate, today } from '@/format'
+import TripTimes from '@/components/TripTimes.vue'
+import { clock, duration, money, shortDate, today } from '@/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -166,8 +167,8 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="site-width page-section">
-    <div class="page-heading">
-      <div><h1>车票查询</h1><p>按站点和乘车日期查找班次。</p></div>
+    <div class="page-heading search-heading">
+      <div><h1>车票查询</h1><p>选择出发站、到达站和日期，查找合适的班次。</p></div>
       <span class="source-note">2016 历史时刻 · 演示班次</span>
     </div>
     <div class="panel search-panel">
@@ -209,11 +210,7 @@ onBeforeUnmount(() => {
       <ul class="train-results">
         <li v-for="row in rows" :key="`${row.run_id}-${row.from_seq}-${row.to_seq}`" class="train-row panel">
           <div class="train-code"><strong>{{ row.code }}</strong><button class="text-button accent-link" type="button" @click="showStops(row)">沿途经停</button></div>
-          <div class="train-times">
-            <div><strong>{{ clock(row.departure_at) }}</strong><span>{{ row.origin }}</span></div>
-            <div class="duration"><span>{{ duration(row.duration_minutes) }}</span><i aria-hidden="true"></i></div>
-            <div><strong>{{ clock(row.arrival_at) }}<sup v-if="dayDelta(row.departure_at, row.arrival_at)">+{{ dayDelta(row.departure_at, row.arrival_at) }}</sup></strong><span>{{ row.destination }}</span></div>
-          </div>
+          <TripTimes :trip="row" :elapsed="duration(row.duration_minutes)" />
           <div class="seat-list">
             <div v-for="seat in row.seats" :key="seat.seat_class" class="seat-row">
               <div><strong>{{ seat.label }}</strong><small :class="{ 'sold-out': !seat.remaining }">{{ seat.remaining ? `余 ${seat.remaining} 张` : '售罄' }}</small></div>

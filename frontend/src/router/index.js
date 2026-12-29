@@ -2,6 +2,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuth } from '@/stores/auth'
 
+function ordersPage(route) {
+  const page = typeof route.query.page === 'string' ? Number(route.query.page) : 1
+  return Number.isSafeInteger(page) && page > 0 ? page : 1
+}
+
 export function destination(router, redirect) {
   // 回跳目标须为站内受保护路由，直接访问首页时进入查票页。
   if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')) {
@@ -17,10 +22,15 @@ const router = createRouter({
     { path: '/', name: 'login', component: () => import('@/views/LoginView.vue') },
     { path: '/trains', name: 'trains', component: () => import('@/views/TrainsView.vue'), meta: { auth: true } },
     { path: '/booking/:draftId', name: 'booking', component: () => import('@/views/BookingView.vue'), meta: { auth: true } },
+    { path: '/orders', name: 'orders', component: () => import('@/views/OrdersView.vue'),
+      props: (route) => ({ page: ordersPage(route) }), meta: { auth: true } },
+    { path: '/orders/:orderId', name: 'order', component: () => import('@/views/OrderView.vue'),
+      props: (route) => ({ orderId: route.params.orderId, page: ordersPage(route) }), meta: { auth: true } },
+    { path: '/profile', name: 'profile', component: () => import('@/views/ProfileView.vue'), meta: { auth: true } },
     { path: '/:pathMatch(.*)*', name: 'missing', component: () => import('@/views/MissingView.vue') },
   ],
   scrollBehavior(to, from) {
-    return to.path === from.path ? false : { top: 0 }
+    return to.path !== from.path || (to.name === 'orders' && to.query.page !== from.query.page) ? { top: 0 } : false
   },
 })
 
