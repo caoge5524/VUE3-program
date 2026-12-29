@@ -1,0 +1,30 @@
+Rail atlas data
+
+Reference and upstream snapshot: saikewei/rail-map-cn
+https://github.com/saikewei/rail-map-cn/tree/f3b601415aeea04b8e62aa673359bdef3501714c
+Source export: https://raw.githubusercontent.com/saikewei/rail-map-cn/f3b601415aeea04b8e62aa673359bdef3501714c/map.html
+
+Rail geometry: © OpenStreetMap contributors. The upstream cites its 2026-09-24
+OSM snapshot and documents the original line grouping and topology processing.
+The railway geometry and junction data in layers.json are available under ODbL 1.0.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Station data and operational snapshots: China Railway 12306, 2026-10-18,
+as attributed by rail-map-cn. Names, telegraph codes, operational speeds,
+frequency counts and station associations follow that atlas's definitions.
+Railway lines in layers.json keep the published geometry. The local extract
+reduces metadata and label points, and uses its own style and Vue interface.
+
+Land and water: Natural Earth (public domain), as sourced by the atlas.
+Land boundaries and province lines: Natural Earth 5.1.2 (public domain).
+https://www.naturalearthdata.com/about/terms-of-use/
+https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson
+Administrative label points: DataV.GeoAtlas, as attributed by rail-map-cn.
+https://datav.aliyun.com/portal/school/atlas/area_selector
+
+Noto glyphs: SIL Open Font License 1.1. See fonts/OFL.txt.
+Map renderer: MapLibre GL JS. https://maplibre.org/
+
+To regenerate index.json and layers.json, use scripts/prepare_rail_atlas.py
+with the pinned export and Natural Earth boundary datasets.

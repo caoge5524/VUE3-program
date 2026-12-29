@@ -131,7 +131,7 @@ async def order_route(order_id: UUID, db: Db, user: AuthUser):
     return {
         'trip': trip,
         'stops': [{
-            'seq': stop.seq, 'name': station.name, 'coordinates': station_location(station),
+            'seq': stop.seq, 'name': station.name, 'code': station.code, 'coordinates': station_location(station),
             'arrival_at': railway_iso(stop.arrival_at), 'departure_at': railway_iso(stop.departure_at),
         } for stop, station in rows],
     }

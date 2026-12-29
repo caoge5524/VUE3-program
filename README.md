@@ -41,7 +41,7 @@ mysqld --no-defaults "--datadir=$dataDir" --bind-address=127.0.0.1 --port=33306 
 
 - 当前时刻源是车次罗盘发布的 2026-12-29 快照，固定提交为 `5a4e0c5420770f0ec3e88d044e30c3bcc00d0bf5`。列车时刻来自中国铁路 12306 公开发布的时刻表，仅作出行参考，与 12306 无关联。导入包含 3,321 个车站、14,131 条时刻模板和 126,940 条经停记录。快照和坐标文件的 SHA-256 由导入器检查，下载结果与导入报告位于本地 `backend/data/`。[车次罗盘快照](https://github.com/et4f/train-compass/tree/5a4e0c5420770f0ec3e88d044e30c3bcc00d0bf5/data) · [快照许可](backend/data/train-compass-LICENSE.txt)
 - `seed-demo` 从 G、D、C 车次模板生成模拟库存，默认覆盖今天起七天及昨天。优先使用快照中逐日开行记录，其余按快照的星期字段推演。售卖状态、票价和预计到达时间不从上游同步。原 Parse12306 工作簿仍可用旧版 `fetch`、`import` 命令单独导入。[Parse12306](https://github.com/metromancn/Parse12306/tree/6fc9f94512b80238bb862b6825e15470bf83e40b)
-- 铁路地图使用 Leaflet，可拖动、双指缩放、搜索车站、点击站点、全屏和适配订单区间。支持切换 OpenStreetMap 底图与 OpenRailwayMap 铁路图层，离线仍可查看 Natural Earth 陆地和时刻表站点连线。经纬度来自快照配套资料，缺坐标时保留侧栏时刻并断开线段。[交互参考](https://cnrail.geogv.org/zhcn/about) · [OpenStreetMap](https://www.openstreetmap.org/copyright) · [OpenRailwayMap](https://www.openrailwaymap.org/) · [Natural Earth](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_50m_land.geojson)
+- 铁路地图参照 rail-map-cn 的纸本图册布局，通过 MapLibre 展示 432 条实际线路和 3,300 座客运车站。按最高运营速度着色，可搜索线路和站名、筛选速度、点击查看档案，并切换行政标注。图层和字体随前端部署，底图使用 Natural Earth，订单区间以红色虚线按经停顺序叠加。[rail-map-cn](https://github.com/saikewei/rail-map-cn/tree/f3b601415aeea04b8e62aa673359bdef3501714c) · [数据来源与许可](frontend/public/rail-atlas/SOURCES.txt)
 - 城市目录来自车次罗盘快照，共 450 个铁路城市，按拼音首字母连续滚动。输入中文、拼音、首字母或电报码可联想。选择城市会搜索市内各车站，也可以单独指定车站。
 - 乘车日期按中国标准时间和上车站出发日期匹配。结果按出发时间或总历时排序。例如 `23:50` 到次日 `00:20` 的历时为 30 分钟。沿途面板区分计划和预计到达；历史演示班次的预计到达为空。
 - 区间余票为所经区段的最小可售量，区间单价为区段演示票价之和。新订单按票种逐人计价，演示保险按占座旅客每人 300 分。草稿有效期 15 分钟，确认时只扣占座乘客的库存。

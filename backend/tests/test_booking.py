@@ -177,6 +177,7 @@ def test_mysql_booking(monkeypatch):
                     assert {row['id'] for row in network['stations']} & set(stations) == {stations[0], stations[2]}
                     outline = (await client.get(f'/api/v1/orders/{order_id}/route')).json()
                     assert [stop['seq'] for stop in outline['stops']] == [1, 2, 3]
+                    assert [stop['code'] for stop in outline['stops']] == [f'{key}{i}' for i in range(3)]
                     assert [stop['coordinates'] is not None for stop in outline['stops']] == [True, False, True]
                     assert outline['stops'][1]['arrival_at'] == '2030-01-02T00:20:00+08:00'
 
