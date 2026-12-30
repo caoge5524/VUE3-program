@@ -5,16 +5,20 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElAlert, ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElOption, ElPagination, ElSelect } from 'element-plus'
 import { api } from '@/api'
 import { useApiResource } from '@/composables/useApiResource'
+import { routeKey, useRecentRoutes } from '@/composables/useRecentRoutes'
 import StationPicker from '@/components/StationPicker.vue'
 import TripTimes from '@/components/TripTimes.vue'
 import { clock, duration, money, railwayDate, shortDate, today } from '@/format'
+import { useAuth } from '@/stores/auth'
+import { categories, endpointFromQuery, trainQuery, trainRequestParams } from '@/train-search'
 
 const route = useRoute()
 const router = useRouter()
+const { routes: recentRoutes, remember, clear: clearRecentRoutes } = useRecentRoutes(useAuth().user.username)
 const { data: directory, loading: directoryLoading, failure: directoryFailure, reload: reloadDirectory } =
   useApiResource(() => '/rail-cities')
 const form = reactive({ origin: null, destination: null, date: today(), category: '', seat: '', available: false, sort: 'departure' })
-const categories = [['G', 'G 高铁'], ['D', 'D 动车'], ['C', 'C 城际']]
+const dateShortcuts = ['今天', '明天', '后天']
 const rows = ref([])
 const total = ref(0)
 const loading = ref(false)
@@ -25,38 +29,43 @@ const reserving = ref('')
 const presetBusy = ref(false)
 const stopDialog = ref(false)
 const stopState = reactive({ data: null, title: '', loading: false, error: '' })
-const page = computed(() => Math.max(1, Number(route.query.page) || 1))
+const page = computed(() => {
+  const value = Number(route.query.page)
+  return Number.isSafeInteger(value) && value > 0 ? value : 1
+})
 const currentDay = ref(today())
 const dayTimer = window.setInterval(() => { currentDay.value = today() }, 1000)
+const quickDates = computed(() => dateShortcuts.map((label, offset) => ({
+  label, date: offset === 0 ? currentDay.value : today(offset),
+})))
+const resultRoute = ref(null)
 const historicalResults = computed(() => rows.value.length > 0
   && railwayDate(rows.value[0].departure_at) < currentDay.value)
 let searchRequest
 let stopRequest
-
-function endpointFromQuery(id, name, city) {
-  if (typeof city === 'string' && city) return { city, name: city }
-  const numeric = Number(id)
-  if (!Number.isSafeInteger(numeric) || numeric < 1) return null
-  return { id: numeric, name: typeof name === 'string' && name ? name : `车站 ${numeric}` }
-}
+let pendingRecentSearch
 
 // URL 是已提交查询的来源，刷新、翻页和浏览器前进后退共用此流程。
 watch(() => route.query, async (query) => {
   if (route.name !== 'trains') return
+  const saveRoute = pendingRecentSearch?.path === route.fullPath
+  if (saveRoute) pendingRecentSearch = null
   searchRequest?.abort()
+  searchRequest = null
   searchError.value = ''
   bookingError.value = ''
   rows.value = []
   total.value = 0
+  const origin = endpointFromQuery(query, 'origin')
+  const destination = endpointFromQuery(query, 'destination')
   Object.assign(form, {
-    origin: endpointFromQuery(query.origin, query.origin_name, query.origin_city),
-    destination: endpointFromQuery(query.destination, query.destination_name, query.destination_city),
+    origin, destination,
     date: typeof query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query.date) ? query.date : today(),
     category: categories.some(([code]) => code === query.category) ? query.category : '',
     seat: ['first', 'second'].includes(query.seat_class) ? query.seat_class : '',
     available: query.available === 'true', sort: query.sort === 'duration' ? 'duration' : 'departure',
   })
-  searched.value = Boolean(form.origin && form.destination && query.date)
+  searched.value = Boolean(origin && destination && query.date)
   if (!searched.value) {
     loading.value = false
     return
@@ -66,20 +75,13 @@ watch(() => route.query, async (query) => {
   searchRequest = current
   loading.value = true
   try {
-    const params = new URLSearchParams({
-      date: form.date,
-      available: form.available, sort: form.sort, page: Math.min(page.value, 1000),
-    })
-    for (const name of ['origin', 'destination']) {
-      const point = form[name]
-      params.set(point.city ? `${name}_city` : name, point.city || point.id)
-    }
-    if (form.category) params.set('category', form.category)
-    if (form.seat) params.set('seat_class', form.seat)
+    const params = trainRequestParams(form, page.value)
     const result = await api(`/trains?${params}`, { signal: current.signal })
     if (searchRequest === current) {
+      resultRoute.value = { origin, destination }
       rows.value = result.items
       total.value = result.total
+      if (saveRoute) remember(origin, destination)
     }
   } catch (error) {
     if (searchRequest === current && error.name !== 'AbortError') searchError.value = error.message
@@ -99,22 +101,20 @@ async function search() {
     searchError.value = '出发地和到达地不能相同'
     return
   }
-  const query = {
-    date: form.date, sort: form.sort,
+  const target = { name: 'trains', query: trainQuery(form) }
+  const recentSearch = { path: router.resolve(target).fullPath }
+  pendingRecentSearch = recentSearch
+  try {
+    if (recentSearch.path === route.fullPath) await router.replace({ ...target, force: true })
+    else await router.push(target)
+  } finally {
+    if (pendingRecentSearch === recentSearch) pendingRecentSearch = null
   }
-  for (const name of ['origin', 'destination']) {
-    const point = form[name]
-    if (point.city) query[`${name}_city`] = point.city
-    else Object.assign(query, { [name]: String(point.id), [`${name}_name`]: point.name })
-  }
-  if (form.category) query.category = form.category
-  if (form.seat) query.seat_class = form.seat
-  if (form.available) query.available = 'true'
-  if (router.resolve({ name: 'trains', query }).fullPath === route.fullPath) {
-    await router.replace({ name: 'trains', query, force: true })
-  } else {
-    await router.push({ name: 'trains', query })
-  }
+}
+
+function reuseRoute({ origin, destination }) {
+  Object.assign(form, { origin, destination, date: today() })
+  return search()
 }
 
 function swap() {
@@ -181,6 +181,7 @@ async function reserve(row, seat) {
 onBeforeUnmount(() => {
   window.clearInterval(dayTimer)
   searchRequest?.abort()
+  searchRequest = null
   stopRequest?.abort()
 })
 </script>
@@ -215,7 +216,20 @@ onBeforeUnmount(() => {
           <ElCheckbox v-model="form.available" label="只看有票" />
           <button class="text-button accent-link preset-button" type="button" :disabled="presetBusy" @click="preset">试查 北京西 → 长沙南</button>
         </div>
+        <div class="search-shortcuts" role="group" aria-label="快捷选择日期">
+          <span>快捷日期</span>
+          <button v-for="option in quickDates" :key="option.label" class="search-chip" type="button"
+                  :aria-pressed="form.date === option.date" @click="form.date = option.date">{{ option.label }}</button>
+        </div>
       </ElForm>
+      <div v-if="recentRoutes.length" class="search-shortcuts" role="group" aria-label="最近查询">
+        <span>最近查询</span>
+        <button v-for="entry in recentRoutes" :key="routeKey(entry)" class="search-chip" type="button"
+                :aria-label="`今天查询 ${entry.origin.name} 到 ${entry.destination.name}`" @click="reuseRoute(entry)">
+          {{ entry.origin.name }} → {{ entry.destination.name }}
+        </button>
+        <button class="text-button recent-clear" type="button" aria-label="清空最近查询" @click="clearRecentRoutes">清空</button>
+      </div>
     </div>
 
     <p v-if="directoryFailure" class="form-alert" role="alert">铁路城市目录加载失败。 <button class="text-button accent-link" type="button" @click="reloadDirectory">重试</button></p>
@@ -227,7 +241,7 @@ onBeforeUnmount(() => {
       <p>{{ searched ? '可以更换日期，或放宽车次和席别条件。' : '城市按拼音分组，支持输入城市名、车站名、拼音或电报码。' }}</p>
     </div>
     <template v-else-if="rows.length">
-      <div class="results-heading"><h2>{{ form.origin.name }} → {{ form.destination.name }}</h2><span>{{ shortDate(rows[0].departure_at) }} · {{ total }} 个班次</span></div>
+      <div class="results-heading"><h2>{{ resultRoute.origin.name }} → {{ resultRoute.destination.name }}</h2><span>{{ shortDate(rows[0].departure_at) }} · {{ total }} 个班次</span></div>
       <ElAlert v-if="historicalResults" class="form-alert" title="这些班次的乘车日期已过。请选择今天或之后的日期预订。" type="info" :closable="false" show-icon />
       <ul class="train-results">
         <li v-for="row in rows" :key="`${row.run_id}-${row.from_seq}-${row.to_seq}`" class="train-row panel">

@@ -4,7 +4,7 @@ import utc from 'dayjs/plugin/utc'
 
 dayjs.extend(utc)
 
-export const today = () => dayjs().utcOffset(480).format('YYYY-MM-DD')
+export const today = (daysAhead = 0) => dayjs().utcOffset(480).add(daysAhead, 'day').format('YYYY-MM-DD')
 export const clock = (value) => value ? dayjs(value).utcOffset(480).format('HH:mm') : '—'
 export const railwayDate = (value) => value ? dayjs(value).utcOffset(480).format('YYYY-MM-DD') : ''
 export const shortDate = (value) => dayjs(value).utcOffset(480).format('MM 月 DD 日')
