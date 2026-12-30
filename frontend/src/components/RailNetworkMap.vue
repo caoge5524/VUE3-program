@@ -1,8 +1,8 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { LngLatBounds, Map as LibreMap, Popup, ScaleControl } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { atlasStyle, feature, featureCollection, stationDotIds, stationLayerIds } from './rail-atlas-style'
+import { atlasLayers, atlasStyle, feature, featureCollection, stationDotIds, stationLayerIds } from './rail-atlas-style'
 import { clock } from '@/format'
 
 const props = defineProps({
@@ -18,10 +18,11 @@ const root = ref()
 const viewport = ref()
 const inset = ref()
 const failure = ref('')
+const darkAppearance = inject('darkAppearance')
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const located = computed(() => props.journey?.stops.filter((stop) => stop.coordinates) || [])
 const railById = new Map(props.atlas.layers.rail.features.map((item) => [item.properties.k, item]))
-let map, miniMap, popup, observer, ready, moveTimer, isNarrow
+let map, miniMap, popup, observer, ready, miniReady, moveTimer, isNarrow
 let cameraTarget = 'overview'
 const overview = [[73.4, 18], [135.1, 53.5]]
 const labelLayers = {
@@ -150,6 +151,19 @@ function toggleFullscreen() {
   else container?.requestFullscreen?.().catch(() => {})
 }
 
+function insetLayers(dark) {
+  return [
+    { id: 'sea', type: 'background', paint: { 'background-color': dark ? '#12282f' : '#c6dada' } },
+    { id: 'land', type: 'fill', source: 'land', paint: { 'fill-color': dark ? '#273631' : '#f0e7d5' } },
+  ]
+}
+
+function applyLayerPaint(target, layers) {
+  for (const { id, paint } of layers) {
+    for (const [property, value] of Object.entries(paint)) target.setPaintProperty(id, property, value)
+  }
+}
+
 function setupInset() {
   if (!inset.value || root.value.clientWidth <= 1100) return
   try {
@@ -158,20 +172,22 @@ function setupInset() {
       center: [115, 12.5], zoom: 2.55,
       style: { version: 8, sources: {
         land: { type: 'geojson', data: props.atlas.layers.land },
-      }, layers: [
-        { id: 'sea', type: 'background', paint: { 'background-color': '#c6dada' } },
-        { id: 'land', type: 'fill', source: 'land', paint: { 'fill-color': '#f0e7d5' } },
-      ] },
+      }, layers: insetLayers(darkAppearance.value) },
     })
-    miniMap.on('load', () => miniMap?.fitBounds([[105, 3.7], [124, 24.4]], { padding: 5, duration: 0 }))
+    miniMap.on('load', () => {
+      miniReady = true
+      applyLayerPaint(miniMap, insetLayers(darkAppearance.value))
+      miniMap.fitBounds([[105, 3.7], [124, 24.4]], { padding: 5, duration: 0 })
+    })
   } catch { /* The inset is supplementary. */ }
 }
 
 onMounted(() => {
   const glyphs = new URL(`${import.meta.env.BASE_URL}rail-atlas/fonts/`, window.location.origin).href + '{fontstack}/{range}.pbf'
+  const initialAppearance = darkAppearance.value
   try {
     map = new LibreMap({
-      container: viewport.value, style: atlasStyle(props.atlas.layers, props.atlas.index.stations, glyphs),
+      container: viewport.value, style: atlasStyle(props.atlas.layers, props.atlas.index.stations, glyphs, initialAppearance),
       center: [104.3, 35.2], zoom: 3, minZoom: 2, maxZoom: 15, maxPitch: 0,
       renderWorldCopies: false, dragRotate: false, touchPitch: false,
       localIdeographFontFamily: 'Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif',
@@ -189,6 +205,7 @@ onMounted(() => {
   isNarrow = root.value.clientWidth <= 820
   map.once('load', () => {
     ready = true
+    if (initialAppearance !== darkAppearance.value) applyLayerPaint(map, atlasLayers(darkAppearance.value))
     syncFilters()
     fitOverview(false)
     drawJourney()
@@ -214,6 +231,10 @@ onMounted(() => {
   observer.observe(viewport.value)
 })
 
+watch(darkAppearance, (dark) => {
+  if (ready) applyLayerPaint(map, atlasLayers(dark))
+  if (miniReady) applyLayerPaint(miniMap, insetLayers(dark))
+})
 watch(() => props.filters, syncFilters, { deep: true })
 watch(() => props.journey, drawJourney)
 watch(() => props.selected, () => drawSelection())

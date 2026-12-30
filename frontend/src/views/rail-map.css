@@ -154,6 +154,44 @@
 .atlas-about form { float: right; }
 .atlas-about p { margin: 9px 0; font-size: .85rem; line-height: 1.65; }
 
+html.dark .rail-atlas {
+  --atlas-paper: #222f2a;
+  --atlas-ink: #e3eade;
+  --atlas-muted: #b5c2b4;
+  --atlas-rule: #46574c;
+  --atlas-red: #ffa28e;
+  --atlas-surface: #2b3b33;
+  --atlas-hover: #354941;
+  background: #12282f;
+}
+html.dark .rail-atlas :is(.atlas-panel, .atlas-detail) { border-color: var(--atlas-rule); }
+html.dark .rail-atlas :is(.atlas-panel, .atlas-detail, .atlas-inset) { box-shadow: 0 12px 30px #080e0c70; }
+html.dark .rail-atlas :is(.atlas-tools button, .atlas-detail-top button, .atlas-about form button) { border-color: var(--atlas-rule); }
+html.dark .rail-atlas :is(.atlas-map .maplibregl-ctrl-scale, .atlas-viewport .maplibregl-popup-content, .atlas-inset,
+  .atlas-inset span, .atlas-mast-meta button, .atlas-reopen, .atlas-search-box, .atlas-results, .atlas-field, .atlas-map-footer) {
+  color: var(--atlas-ink);
+  background: var(--atlas-surface);
+  border-color: var(--atlas-rule);
+}
+html.dark .rail-atlas :is(.atlas-north, .atlas-mast-meta, .atlas-masthead p, .atlas-detail > p, .atlas-tabs button,
+  .atlas-layer-options, .atlas-map-footer a) { color: var(--atlas-muted); }
+html.dark .rail-atlas .atlas-tabs button[aria-current] { color: var(--atlas-red); }
+html.dark .rail-atlas .atlas-search-box:focus-within { border-color: var(--blue); }
+html.dark .rail-atlas .atlas-layer-options input:checked { background: #397558; }
+html.dark .rail-atlas :is(.atlas-tools button:hover, .atlas-detail-top button:hover, .atlas-about form button:hover,
+  .atlas-results button:hover, .atlas-results button[aria-selected='true'], .atlas-admin-options button[aria-pressed='true'],
+  .atlas-speed-options button:hover, .atlas-featured button:hover, .atlas-directory button:hover, .atlas-directory a:hover,
+  .atlas-order-stops button:not(:disabled):hover, .atlas-order-stops button[aria-pressed='true']) { background: var(--atlas-hover); }
+html.dark .rail-atlas .atlas-detail .atlas-stats > div:first-child strong { color: color-mix(in srgb, var(--detail-accent, var(--atlas-red)), var(--atlas-ink) 55%); }
+html.dark .rail-atlas .maplibregl-popup-anchor-top .maplibregl-popup-tip,
+html.dark .rail-atlas .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+html.dark .rail-atlas .maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color: var(--atlas-surface); }
+html.dark .rail-atlas .maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+html.dark .rail-atlas .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+html.dark .rail-atlas .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip { border-top-color: var(--atlas-surface); }
+html.dark .rail-atlas .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--atlas-surface); }
+html.dark .rail-atlas .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--atlas-surface); }
+
 @media (max-width: 1100px) {
   .atlas-inset { display: none; }
   .atlas-map .maplibregl-ctrl-scale { margin-bottom: 60px !important; }
