@@ -5,17 +5,20 @@ import os
 from datetime import timedelta
 from secrets import token_urlsafe
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pwdlib import PasswordHash
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from .db import get_db
+from .identity import DEMO_ID_NUMBER
 from .models import LoginSession, User
 from .rules import utc_now
-from .schemas import LoginInput, ProfileInput
+from .schemas import LoginInput, ProfileInput, RegisterInput
 
 router = APIRouter(prefix='/auth', tags=['authentication'])
 profile_router = APIRouter(tags=['authentication'])
@@ -52,12 +55,34 @@ AuthUser = Annotated[User, Depends(current_user)]
 
 
 def user_info(user: User) -> dict:
-    return {'username': user.username, 'display_name': user.display_name}
+    number = user.id_number
+    return {
+        'username': user.username, 'display_name': user.display_name,
+        'id_number_masked': f'{number[:6]}********{number[-4:]}' if number else None,
+    }
+
+
+@router.post('/register', status_code=201)
+async def register(payload: RegisterInput, db: Db):
+    if payload.id_number == DEMO_ID_NUMBER:
+        raise HTTPException(409, '此身份证号为实训演示账号，请直接登录')
+    user = User(username=uuid4().hex, id_number=payload.id_number, display_name=payload.display_name,
+                password_hash=await run_in_threadpool(passwords.hash, payload.password))
+    db.add(user)
+    try:
+        await db.commit()
+    except IntegrityError as error:
+        await db.rollback()
+        if await db.scalar(select(User.id).where(User.id_number == payload.id_number)):
+            raise HTTPException(409, '此身份证号已注册，请直接登录') from error
+        raise
+    return user_info(user)
 
 
 @router.post('/login')
 async def login(payload: LoginInput, request: Request, response: Response, db: Db):
-    user = await db.scalar(select(User).where(User.username == payload.username.strip().lower()))
+    account = select(User).where(User.id_number == payload.id_number)
+    user = await db.scalar(account)
     encoded = user.password_hash if user else DUMMY_HASH
     # 密码校验在工作线程完成，先归还数据库连接，避免占用查询连接池。
     await db.rollback()
@@ -66,7 +91,7 @@ async def login(payload: LoginInput, request: Request, response: Response, db: D
         raise HTTPException(401, '账号或密码错误')
 
     # 重新读取用户，避免签发会话时沿用已变更的凭据。
-    user = await db.scalar(select(User).where(User.username == payload.username.strip().lower()))
+    user = await db.scalar(account)
     if not user or user.password_hash != encoded:
         raise HTTPException(401, '账号或密码错误')
     if old_token := request.cookies.get(COOKIE):

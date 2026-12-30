@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, TimeoutError
@@ -44,6 +46,13 @@ def create_app():
     @app.exception_handler(TimeoutError)
     async def database_unavailable(request: Request, error: Exception):
         return JSONResponse({'detail': '数据库暂时不可用，请稍后重试'}, status_code=503)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, error: RequestValidationError):
+        if request.url.path.startswith('/api/v1/auth/'):
+            details = [{key: item[key] for key in ('loc', 'msg', 'type')} for item in error.errors()]
+            return JSONResponse({'detail': details}, status_code=422)
+        return await request_validation_exception_handler(request, error)
 
     @app.get('/api/v1/health')
     async def health(request: Request):

@@ -30,6 +30,10 @@ export const useAuth = defineStore('auth', () => {
     restored = true
   }
 
+  function register(body) {
+    return api('/auth/register', { method: 'POST', body })
+  }
+
   async function logout() {
     await api('/auth/logout', { method: 'POST' })
     clear()
@@ -46,5 +50,5 @@ export const useAuth = defineStore('auth', () => {
     restored = true
   }
 
-  return { user, restore, login, logout, updateProfile, clear }
+  return { user, restore, login, register, logout, updateProfile, clear }
 })

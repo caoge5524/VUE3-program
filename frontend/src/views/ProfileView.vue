@@ -42,12 +42,12 @@ async function save() {
       <aside class="profile-card">
         <div class="profile-avatar" aria-hidden="true">{{ avatar }}</div>
         <h2>{{ auth.user.display_name }}</h2>
-        <p>{{ auth.user.username }}</p>
+        <p>{{ auth.user.id_number_masked || '未登记身份证号' }}</p>
         <RouterLink class="outline-link" :to="{ name: 'orders' }">查看我的订单 <span aria-hidden="true">→</span></RouterLink>
       </aside>
       <ElForm class="panel profile-form" label-position="top" @submit.prevent="save">
         <h2>账号资料</h2>
-        <ElFormItem label="登录账号"><ElInput :model-value="auth.user.username" readonly /></ElFormItem>
+        <ElFormItem label="身份证号"><ElInput :model-value="auth.user.id_number_masked || '未登记身份证号'" readonly /></ElFormItem>
         <ElFormItem label="显示名称" :error="failure">
           <ElInput v-model="displayName" :disabled="saving" maxlength="60" show-word-limit autocomplete="nickname"
                    @input="notice = ''; failure = ''" />

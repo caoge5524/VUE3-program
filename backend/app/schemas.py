@@ -3,20 +3,29 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
+
+from .identity import normalize_id_number
 
 SeatClass = Literal['second', 'first']
 TicketType = Literal['adult', 'student', 'military', 'child', 'free_child']
 DemoId = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r'^DEMO[0-9]{6}$')]
+IdNumber = Annotated[str, StringConstraints(max_length=32), AfterValidator(normalize_id_number)]
+DisplayName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
 class LoginInput(BaseModel):
-    username: str = Field(min_length=1, max_length=40)
+    id_number: IdNumber
     password: str = Field(min_length=1, max_length=128)
 
 
+class RegisterInput(LoginInput):
+    display_name: DisplayName
+    password: str = Field(min_length=8, max_length=128)
+
+
 class ProfileInput(BaseModel):
-    display_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    display_name: DisplayName
 
 
 class DraftInput(BaseModel):

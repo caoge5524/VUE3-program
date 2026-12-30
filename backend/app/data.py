@@ -16,6 +16,7 @@ from sqlalchemy.engine import make_url
 from . import compass
 from .auth import passwords
 from .db import BACKEND_ROOT, database_url, make_engine, make_sessions
+from .identity import DEMO_ID_NUMBER, DEMO_USERNAME
 from .importer import SOURCE_BLOB, SOURCE_LABEL, SOURCE_SHA256, import_source, insert_batches, store_templates, write_report
 from .models import Draft, Inventory, LoginSession, Order, OrderPassenger, Run, RunStop, Schedule, ScheduleStop, Station, User
 from .rules import railway_today
@@ -23,7 +24,6 @@ from .rules import railway_today
 DEFAULT_WORKBOOK = BACKEND_ROOT / 'data' / 'parse12306-20160310.xlsx'
 DEFAULT_REPORT = BACKEND_ROOT / 'data' / 'import-report.json'
 DEFAULT_SNAPSHOT_DIR = BACKEND_ROOT / 'data'
-DEMO_USERNAME = 'rail_demo'
 DEMO_PASSWORD = 'RailDemo2026!'
 
 
@@ -81,7 +81,8 @@ async def seed_demo(db, start: date, days: int):
         raise ValueError('请先导入列车时刻表')
 
     if not await db.scalar(select(User.id).where(User.username == DEMO_USERNAME)):
-        db.add(User(username=DEMO_USERNAME, display_name='铁路体验用户', password_hash=passwords.hash(DEMO_PASSWORD)))
+        db.add(User(username=DEMO_USERNAME, id_number=DEMO_ID_NUMBER,
+                    display_name='铁路体验用户', password_hash=passwords.hash(DEMO_PASSWORD)))
     # 同时生成上一天的开行班次，以覆盖当前首日从次日经停站上车的查询。
     first_day = start - timedelta(days=1)
     end_day = start + timedelta(days=days - 1)

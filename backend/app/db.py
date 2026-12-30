@@ -22,6 +22,7 @@ def database_url() -> str:
 def make_engine(url: str | None = None):
     return create_async_engine(
         url or database_url(),
+        hide_parameters=True,
         isolation_level='READ COMMITTED',
         pool_pre_ping=True,
         pool_recycle=1800,

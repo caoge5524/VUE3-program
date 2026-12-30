@@ -12,6 +12,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.engine import make_url
 
 from app.auth import passwords
+from app.identity import ID_WEIGHTS
 from app.main import create_app
 from app.models import Draft, Inventory, Order, Run, RunStop, Schedule, Station, User
 from app.rules import utc_now
@@ -20,9 +21,16 @@ LOGIN_PASSWORD = 'FixtureDemo123!'
 PASSENGER = {'name': '测试乘客', 'demo_id': 'DEMO123456'}
 
 
+def fixture_id_number(key, sequence):
+    stem = f'{int(key, 16) % 1000000:06d}19900101{sequence:03d}'
+    checksum = sum(int(digit) * weight for digit, weight in zip(stem, ID_WEIGHTS))
+    return stem + '10X98765432'[checksum % 11]
+
+
 async def seed(app, key):
     async with app.state.sessions.begin() as db:
-        user = User(username=f'test_{key}', display_name='测试用户', password_hash=passwords.hash(LOGIN_PASSWORD))
+        user = User(username=f'test_{key}', id_number=fixture_id_number(key, 1),
+                    display_name='测试用户', password_hash=passwords.hash(LOGIN_PASSWORD))
         schedule = Schedule(code='T9001', category='测试', source_key=key, source_label='测试', service_days='ALL')
         stations = [Station(code=f'{key}{i}', name=f'测试站{i}', pinyin=f'test{i}', initials=f't{i}') for i in range(3)]
         stations[0].longitude, stations[0].latitude = 116.3, 39.8
@@ -164,14 +172,18 @@ def test_mysql_booking(monkeypatch):
                     assert (await client.get('/api/v1/orders')).status_code == 401
                     assert (await client.get('/api/v1/rail-map')).status_code == 401
                     assert (await client.patch('/api/v1/profile', json={'display_name': '新名称'})).status_code == 401
-                    login = await client.post('/api/v1/auth/login', json={'username': username, 'password': LOGIN_PASSWORD})
+                    login = await client.post('/api/v1/auth/login', json={
+                        'id_number': fixture_id_number(key, 1).lower(), 'password': LOGIN_PASSWORD,
+                    })
                     assert login.status_code == 200
                     assert 'HttpOnly' in login.headers['set-cookie']
                     assert (await client.get('/api/v1/auth/me')).json()['username'] == username
                     assert (await client.get('/api/v1/orders')).json() == {'items': [], 'total': 0, 'page_size': 12}
                     assert (await client.patch('/api/v1/profile', json={'display_name': '   '})).status_code == 422
                     updated = await client.patch('/api/v1/profile', json={'display_name': '  新显示名称  '})
-                    assert updated.json() == {'username': username, 'display_name': '新显示名称'}
+                    assert updated.json()['username'] == username
+                    assert updated.json()['display_name'] == '新显示名称'
+                    assert '*' in updated.json()['id_number_masked']
                     assert (await client.get('/api/v1/auth/me')).json() == updated.json()
                     order_id = await booking_checks(app, client, run, stations, monkeypatch)
 
@@ -215,12 +227,23 @@ def test_mysql_booking(monkeypatch):
                         row = await db.get(Inventory, (run, 'first', 1))
                         assert row.remaining == 0
 
-                    other_username = f'other_{key}'
-                    async with app.state.sessions.begin() as db:
-                        db.add(User(username=other_username, display_name='另一用户', password_hash=passwords.hash(LOGIN_PASSWORD)))
+                    number = next(number for sequence in range(2, 20)
+                                  if (number := fixture_id_number(key, sequence)).endswith('X'))
                     try:
                         async with httpx.AsyncClient(transport=transport, base_url='http://test') as other:
-                            login = await other.post('/api/v1/auth/login', json={'username': other_username, 'password': LOGIN_PASSWORD})
+                            payload = {'id_number': number.lower(), 'password': LOGIN_PASSWORD, 'display_name': '另一用户'}
+                            invalid = await other.post('/api/v1/auth/register', json={**payload, 'password': 'short'})
+                            assert invalid.status_code == 422 and '"short"' not in invalid.text and number.lower() not in invalid.text
+                            registrations = await asyncio.gather(
+                                other.post('/api/v1/auth/register', json=payload),
+                                other.post('/api/v1/auth/register', json={**payload, 'id_number': number}),
+                            )
+                            assert sorted(response.status_code for response in registrations) == [201, 409]
+                            assert all(number not in response.text for response in registrations)
+                            async with app.state.sessions() as db:
+                                registered = await db.scalar(select(User).where(User.id_number == number))
+                                assert registered.password_hash != LOGIN_PASSWORD
+                            login = await other.post('/api/v1/auth/login', json={'id_number': number, 'password': LOGIN_PASSWORD})
                             assert login.status_code == 200
                             assert (await other.get('/api/v1/orders')).json()['items'] == []
                             assert (await other.get(f'/api/v1/orders/{order_id}')).status_code == 404
@@ -228,7 +251,7 @@ def test_mysql_booking(monkeypatch):
                             assert (await other.get('/api/v1/auth/me')).json()['display_name'] == '另一用户'
                     finally:
                         async with app.state.sessions.begin() as db:
-                            await db.execute(delete(User).where(User.username == other_username))
+                            await db.execute(delete(User).where(User.id_number == number))
 
                     assert (await client.post('/api/v1/auth/logout')).status_code == 204
                     assert (await client.get('/api/v1/auth/me')).status_code == 401
