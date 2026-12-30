@@ -11,6 +11,7 @@
   --line: #dce6e2;
   --paper: #fff;
   --page: #f1f5f3;
+  --scenic-overlay: #f1f5f347;
   --header: #fcfdfb;
   --surface: #f7faf8;
   --surface-accent: #e5efe9;
@@ -40,6 +41,7 @@ html.dark {
   --line: #354a44;
   --paper: #1c2d29;
   --page: #121e1c;
+  --scenic-overlay: #121e1c66;
   --header: #172622;
   --surface: #243833;
   --surface-accent: #304a41;
@@ -96,6 +98,11 @@ h2 { font-size: 1.18rem; }
 .site-width { width: min(1160px, calc(100% - 64px)); margin-inline: auto; }
 #app { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
 .site-main { flex: 1; }
+.site-main-scenic {
+  background: linear-gradient(var(--scenic-overlay), var(--scenic-overlay)),
+              url('./assets/preview.jpg') center / cover no-repeat;
+  background-attachment: fixed;
+}
 .site-main:focus { outline: 0; }
 .site-header { background: var(--header); border-bottom: 1px solid var(--line); }
 .header-inner, .footer-inner, .site-nav { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
@@ -294,7 +301,12 @@ h2 { font-size: 1.18rem; }
 .outline-link { color: var(--blue); background: var(--surface); border: 1px solid var(--line); }
 .primary-link:hover { background: var(--action-hover); text-decoration: none; }
 .outline-link:hover { background: var(--surface-accent); text-decoration: none; }
-.missing-panel .primary-link { margin-top: 18px; }
+.missing-page { display: grid; min-height: clamp(420px, 74dvh, 720px); align-items: center; padding-block: 32px; }
+.missing-panel { width: min(100%, 468px); padding: clamp(26px, 5vw, 52px); }
+.missing-code { color: var(--blue); font: 750 clamp(4rem, 11vw, 7rem)/.92 Geist, Inter, system-ui, sans-serif; letter-spacing: -.07em; }
+.missing-panel h1 { margin-top: 16px; }
+.missing-description { color: var(--muted); line-height: 1.6; margin-top: 9px; }
+.missing-panel .primary-link { margin-top: 24px; }
 .status-pill { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); background: var(--surface-accent); border-radius: 20px; padding: 5px 10px; font-size: .8rem; white-space: nowrap; }
 .status-pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
 .order-list, .manifest { margin: 0; padding: 0; list-style: none; }

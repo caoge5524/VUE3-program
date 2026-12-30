@@ -121,7 +121,8 @@ async function logout() {
         </div>
       </header>
       <p v-if="notice" class="site-width global-error" role="alert">{{ notice }}</p>
-      <main id="content" ref="content" tabindex="-1" class="site-main">
+      <main id="content" ref="content" tabindex="-1" class="site-main"
+            :class="{ 'site-main-scenic': $route.name !== 'login' && $route.name !== 'rail-map' }">
         <RouterView v-slot="{ Component, route }">
           <Transition :name="classicTransition ? 'rail-route-classic' : 'rail-route'" mode="out-in"
                       @before-leave="showRouteCurtain" @enter="focusContent">
