@@ -1,4 +1,4 @@
-"""创建和读取订单草稿，提交时原子扣减区段库存并保存订单。"""
+"""创建订单草稿，保存待支付订单，并在模拟支付时原子扣减区段库存。"""
 
 from datetime import date, datetime, timedelta
 from uuid import UUID, uuid4
@@ -67,7 +67,9 @@ def owned_orders(user: AuthUser):
 
 
 async def get_order(db: Db, order_id: UUID, user: AuthUser) -> tuple[Order, Draft]:
-    row = (await db.execute(owned_orders(user).where(Order.id == str(order_id)))).one_or_none()
+    row = (await db.execute(owned_orders(user).where(
+        Order.id == str(order_id), Order.paid_at.is_not(None),
+    ))).one_or_none()
     if row is None:
         raise HTTPException(404, '订单不存在')
     return row[0], row[1]
@@ -78,6 +80,7 @@ async def order_info(db: Db, order: Order) -> dict:
                                    .order_by(OrderPassenger.position))).all()
     return {
         'id': order.id, 'created_at': utc_iso(order.created_at),
+        'paid_at': utc_iso(order.paid_at) if order.paid_at else None,
         'ticket_fen': order.ticket_fen, 'insurance_fen': order.insurance_fen,
         'discount_fen': order.discount_fen, 'total_fen': order.total_fen,
         'passengers': [{'name': passenger.name, 'demo_id_tail': passenger.demo_id_tail,
@@ -88,7 +91,17 @@ async def order_info(db: Db, order: Order) -> dict:
 
 @router.get('/orders')
 async def list_orders(db: Db, user: AuthUser, page: int = Query(1, ge=1)):
-    owned = owned_orders(user)
+    return await order_page(db, owned_orders(user).where(Order.paid_at.is_not(None)), page)
+
+
+@router.get('/pending-orders')
+async def list_pending_orders(db: Db, user: AuthUser, page: int = Query(1, ge=1)):
+    result = await order_page(db, owned_orders(user).where(Order.paid_at.is_(None)), page)
+    result['railway_today'] = railway_today().isoformat()
+    return result
+
+
+async def order_page(db: Db, owned, page: int):
     total = await db.scalar(select(func.count()).select_from(owned.subquery()))
     offset = (page - 1) * ORDER_PAGE_SIZE
     if offset >= total:
@@ -102,7 +115,7 @@ async def list_orders(db: Db, user: AuthUser, page: int = Query(1, ge=1)):
         .join(origin, origin.id == departure.station_id)
         .join(arrival, (arrival.run_id == Draft.run_id) & (arrival.seq == Draft.to_seq))
         .join(destination, destination.id == arrival.station_id)
-        .order_by(Order.created_at.desc(), Order.id.desc()).limit(ORDER_PAGE_SIZE)
+        .order_by(func.coalesce(Order.paid_at, Order.created_at).desc(), Order.id.desc()).limit(ORDER_PAGE_SIZE)
         .offset(offset)
     )).all()
     return {
@@ -189,34 +202,25 @@ async def submit(draft_id: UUID, payload: SubmitInput, db: Db, user: AuthUser):
     if draft.expires_at <= utc_now():
         raise HTTPException(410, '草稿已超时，请重新预订')
 
-    departure = await db.get(RunStop, (draft.run_id, draft.from_seq))
-    if departure is None or departure.departure_at is None:
-        raise HTTPException(404, '该乘车区间不存在')
-    travel_date = departure.departure_at.date()
+    travel_date = await boarding_date(db, draft)
     ensure_bookable_date(travel_date)
     try:
         quantity = validate_party(payload.passengers, travel_date)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
-    seat_class = payload.seat_class or draft.seat_class
-    stock = (await db.scalars(interval(draft.run_id, draft.from_seq, draft.to_seq, seat_class)
-                              .with_for_update())).all()
+    draft.seat_class = payload.seat_class or draft.seat_class
+    stock = await available_segments(db, draft, quantity, lock=payload.pay_now)
     # 等待库存锁可能跨过草稿截止时间或中国标准时间的午夜。
     if draft.expires_at <= utc_now():
         raise HTTPException(410, '草稿已超时，请重新预订')
     ensure_bookable_date(travel_date)
-    if len(stock) != draft.to_seq - draft.from_seq or any(row.remaining < quantity for row in stock):
-        raise HTTPException(409, '该席别余票不足，请刷新后重选')
-
-    # 各段库存检查通过后才开始修改，订单、乘客和库存共用一次提交。
-    for row in stock:
-        row.remaining -= quantity
-    draft.seat_class = seat_class
     fare = sum(row.fare_fen for row in stock)
     fares = [passenger_fare(fare, passenger.ticket_type) for passenger in payload.passengers]
     order = Order(id=str(uuid4()), draft_id=draft.id, created_at=utc_now(),
                   **price_order(fares, quantity, payload.insurance))
+    if payload.pay_now:
+        complete_payment(order, stock, quantity)
     db.add(order)
     await db.flush()
     db.add_all([
@@ -225,6 +229,51 @@ async def submit(draft_id: UUID, payload: SubmitInput, db: Db, user: AuthUser):
         for index, (p, amount) in enumerate(zip(payload.passengers, fares), start=1)
     ])
     await db.flush()
+    receipt = await order_info(db, order)
+    await db.commit()
+    return receipt
+
+
+async def boarding_date(db: Db, draft: Draft) -> date:
+    departure = await db.get(RunStop, (draft.run_id, draft.from_seq))
+    if departure is None or departure.departure_at is None:
+        raise HTTPException(404, '该乘车区间不存在')
+    return departure.departure_at.date()
+
+
+async def available_segments(db: Db, draft: Draft, quantity: int, *, lock: bool):
+    statement = interval(draft.run_id, draft.from_seq, draft.to_seq, draft.seat_class)
+    stock = (await db.scalars(statement.with_for_update() if lock else statement)).all()
+    if len(stock) != draft.to_seq - draft.from_seq or any(row.remaining < quantity for row in stock):
+        raise HTTPException(409, '该席别余票不足，支付未完成')
+    return stock
+
+
+def complete_payment(order: Order, stock, quantity: int):
+    for row in stock:
+        row.remaining -= quantity
+    order.paid_at = utc_now().replace(microsecond=0)
+
+
+@router.post('/pending-orders/{order_id}/pay')
+async def pay_pending_order(order_id: UUID, db: Db, user: AuthUser):
+    draft_id = await db.scalar(owned_orders(user).with_only_columns(Draft.id).where(Order.id == str(order_id)))
+    if draft_id is None:
+        raise HTTPException(404, '订单不存在')
+    # 与直接提交使用同一把草稿行锁。拿锁后重新读订单，确保重复支付只扣一次。
+    draft = await get_draft(db, UUID(draft_id), user, lock=True)
+    order = await db.scalar(select(Order).where(Order.id == str(order_id), Order.draft_id == draft.id))
+    if order is None:
+        raise HTTPException(404, '订单不存在')
+    if order.paid_at is None:
+        travel_date = await boarding_date(db, draft)
+        ensure_bookable_date(travel_date)
+        quantity = await db.scalar(select(func.count()).select_from(OrderPassenger).where(
+            OrderPassenger.order_id == order.id, OrderPassenger.ticket_type != 'free_child',
+        ))
+        stock = await available_segments(db, draft, quantity, lock=True)
+        ensure_bookable_date(travel_date)
+        complete_payment(order, stock, quantity)
     receipt = await order_info(db, order)
     await db.commit()
     return receipt

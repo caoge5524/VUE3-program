@@ -111,6 +111,7 @@ async function logout() {
           <nav v-if="auth.user" class="site-nav" aria-label="站点导航">
             <div class="nav-pages">
               <RouterLink :to="{ name: 'trains' }" :class="{ 'nav-current': $route.name === 'booking' }">车票查询</RouterLink>
+              <RouterLink :to="{ name: 'pending-orders' }">等待支付</RouterLink>
               <RouterLink :to="{ name: 'orders' }" :class="{ 'nav-current': $route.name === 'order' }">我的订单</RouterLink>
               <RouterLink :to="{ name: 'rail-map' }">铁路地图</RouterLink>
               <RouterLink :to="{ name: 'profile' }">个人信息</RouterLink>

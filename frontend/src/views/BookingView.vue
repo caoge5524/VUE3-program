@@ -1,13 +1,14 @@
 <script setup>
-// 按草稿 ID 展示行程、乘客和费用预览，成功后在同一路由显示订单。
+// 录入乘客并选择立即支付或稍后支付。
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElAlert, ElButton, ElCheckbox, ElForm, ElFormItem, ElInput, ElOption, ElSelect } from 'element-plus'
 import { api } from '@/api'
 import TripTimes from '@/components/TripTimes.vue'
 import { money, railwayDate, shortDate, ticketLabel, ticketTypes } from '@/format'
 
 const route = useRoute()
+const router = useRouter()
 const draft = ref(null)
 const loading = ref(true)
 const busy = ref(false)
@@ -110,8 +111,8 @@ function fillDemo() {
   formRef.value.clearValidate()
 }
 
-async function submit() {
-  if (busy.value || pastTravelDate.value || !remaining.value || !(await formRef.value.validate().catch(() => false))) return
+async function submit(payNow) {
+  if (busy.value || pastTravelDate.value || !remaining.value) return
   if (!selected.value || selected.value.remaining < paidSeats.value) {
     failure.value = '该席别余票不足，请选择其他席别或减少人数'
     return
@@ -120,13 +121,15 @@ async function submit() {
   failure.value = ''
   const active = draft.value
   try {
+    if (!(await formRef.value.validate().catch(() => false))) return
     const order = await api(`/booking-drafts/${active.id}/submit`, { method: 'POST', body: {
-      seat_class: form.seat_class, insurance: form.insurance,
+      seat_class: form.seat_class, insurance: form.insurance, pay_now: payNow,
       passengers: form.passengers.map(({ key, birth_date, ...person }) => ({ ...person, birth_date: birth_date || null })),
     } })
     if (draft.value === active) {
       active.order = order
       clearInterval(timer)
+      await router.push({ name: order.paid_at ? 'orders' : 'pending-orders' })
     }
   } catch (error) {
     if (draft.value === active) {
@@ -151,7 +154,7 @@ onBeforeUnmount(() => {
     <div v-else-if="!draft" class="empty-panel" role="alert"><h1>{{ failure || '订单不可用' }}</h1></div>
     <template v-else>
       <div class="page-heading">
-        <div><h1>{{ draft.order ? '模拟订单已确认' : '填写订单' }}</h1><p>{{ draft.trip.source_label }} · 演示班次</p></div>
+        <div><h1>{{ draft.order ? (draft.order.paid_at ? '模拟订单已支付' : '等待支付') : '填写订单' }}</h1><p>{{ draft.trip.source_label }} · 演示班次</p></div>
         <div v-if="!draft.order" class="timer" :class="{ 'timer-expired': !remaining }">
           <span>{{ pastTravelDate ? '乘车日期已过' : remaining ? '提交剩余时间' : '草稿已超时' }}</span>
           <strong v-if="!pastTravelDate">{{ countdown }}</strong>
@@ -166,12 +169,13 @@ onBeforeUnmount(() => {
         <ul><li v-for="(person, index) in draft.order.passengers" :key="index">{{ person.name }} · {{ ticketLabel(person.ticket_type) }} · 编号尾号 {{ person.demo_id_tail }}</li></ul>
         <p class="receipt-price">订单合计 <strong>{{ money(draft.order.total_fen) }}</strong></p>
         <div class="receipt-actions">
-          <RouterLink class="primary-link" :to="{ name: 'order', params: { orderId: draft.order.id } }">查看订单详情</RouterLink>
+          <RouterLink v-if="draft.order.paid_at" class="primary-link" :to="{ name: 'order', params: { orderId: draft.order.id } }">查看订单详情</RouterLink>
+          <RouterLink v-else class="primary-link" :to="{ name: 'pending-orders' }">前往等待支付</RouterLink>
           <RouterLink class="action-link" :to="{ name: 'trains', query: returnQuery }">继续查询车票</RouterLink>
         </div>
       </div>
       <div v-else class="booking-layout">
-        <ElForm ref="formRef" class="panel passenger-panel" :model="form" label-position="top" @submit.prevent="submit">
+        <ElForm ref="formRef" class="panel passenger-panel" :model="form" label-position="top" @submit.prevent="submit(true)">
           <div class="section-heading"><h2>乘客与席别</h2><button class="text-button accent-link" type="button" :disabled="busy" @click="fillDemo">填入虚构乘客</button></div>
           <ElFormItem label="席别">
             <ElSelect v-model="form.seat_class" :disabled="busy" aria-label="席别">
@@ -214,7 +218,13 @@ onBeforeUnmount(() => {
           <ElAlert v-if="failure" class="form-alert" :title="failure" type="warning" :closable="false" show-icon />
           <ElAlert v-if="pastTravelDate" class="form-alert" title="乘车日期已过，请返回查询页选择今天或之后的班次。" type="warning" :closable="false" />
           <ElAlert v-else-if="!remaining && !failure" class="form-alert" title="订单草稿已超时，请返回查询页重新预订。" type="warning" :closable="false" />
-          <ElButton size="large" type="primary" native-type="submit" :disabled="pastTravelDate || !remaining || !selected?.remaining" :loading="busy">确认模拟订单</ElButton>
+          <div class="booking-actions">
+            <ElButton size="large" type="primary" native-type="submit" :disabled="pastTravelDate || !remaining || !selected?.remaining" :loading="busy">
+              确认模拟订单并支付
+            </ElButton>
+            <ElButton size="large" :disabled="busy || pastTravelDate || !remaining || !selected?.remaining" @click="submit(false)">稍后支付</ElButton>
+          </div>
+          <p class="fare-note payment-note">稍后支付会保存订单，余票以支付时为准。</p>
         </ElForm>
         <aside class="panel price-panel" aria-label="费用明细">
           <h2>费用明细</h2>

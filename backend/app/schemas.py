@@ -53,6 +53,7 @@ class SubmitInput(BaseModel):
     passengers: list[PassengerInput] = Field(min_length=1, max_length=5)
     insurance: bool = False
     seat_class: SeatClass | None = None
+    pay_now: bool = True
 
     @model_validator(mode='after')
     def unique_passengers(self):

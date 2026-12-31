@@ -24,6 +24,8 @@ const router = createRouter({
     { path: '/booking/:draftId', name: 'booking', component: () => import('@/views/BookingView.vue'), meta: { auth: true } },
     { path: '/orders', name: 'orders', component: () => import('@/views/OrdersView.vue'),
       props: (route) => ({ page: ordersPage(route) }), meta: { auth: true } },
+    { path: '/pending-orders', name: 'pending-orders', component: () => import('@/views/OrdersView.vue'),
+      props: (route) => ({ page: ordersPage(route), pending: true }), meta: { auth: true } },
     { path: '/orders/:orderId', name: 'order', component: () => import('@/views/OrderView.vue'),
       props: (route) => ({ orderId: route.params.orderId, page: ordersPage(route) }), meta: { auth: true } },
     { path: '/rail-map', name: 'rail-map', component: () => import('@/views/RailMapView.vue'), meta: { auth: true } },
@@ -31,7 +33,8 @@ const router = createRouter({
     { path: '/:pathMatch(.*)*', name: 'missing', component: () => import('@/views/MissingView.vue') },
   ],
   scrollBehavior(to, from) {
-    return to.path !== from.path || (to.name === 'orders' && to.query.page !== from.query.page) ? { top: 0 } : false
+    return to.path !== from.path || (['orders', 'pending-orders'].includes(to.name) && to.query.page !== from.query.page)
+      ? { top: 0 } : false
   },
 })
 

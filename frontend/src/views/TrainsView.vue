@@ -1,6 +1,6 @@
 <script setup>
 // 查询页负责车站筛选、URL 同步、班次列表、经停和创建订单草稿。
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElAlert, ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElOption, ElPagination, ElSelect } from 'element-plus'
 import { api } from '@/api'
@@ -42,6 +42,8 @@ const resultRoute = ref(null)
 const historicalResults = computed(() => rows.value.length > 0
   && railwayDate(rows.value[0].departure_at) < currentDay.value)
 let searchRequest
+let committedQuery
+let stockTimer
 let stopRequest
 let pendingRecentSearch
 
@@ -52,6 +54,7 @@ watch(() => route.query, async (query) => {
   if (saveRoute) pendingRecentSearch = null
   searchRequest?.abort()
   searchRequest = null
+  committedQuery = null
   searchError.value = ''
   bookingError.value = ''
   rows.value = []
@@ -70,12 +73,18 @@ watch(() => route.query, async (query) => {
     loading.value = false
     return
   }
-  // 取消上一轮请求，避免旧结果覆盖新的筛选条件。
+  committedQuery = { params: trainRequestParams(form, page.value), origin, destination }
+  await fetchResults({ saveRoute })
+}, { immediate: true })
+
+async function fetchResults({ saveRoute = false, silent = false } = {}) {
+  if (!committedQuery || route.name !== 'trains') return
+  const { params, origin, destination } = committedQuery
+  // 静默刷新沿用上次提交的条件，避免覆盖正在编辑的表单。
   const current = new AbortController()
   searchRequest = current
-  loading.value = true
+  if (!silent) loading.value = true
   try {
-    const params = trainRequestParams(form, page.value)
     const result = await api(`/trains?${params}`, { signal: current.signal })
     if (searchRequest === current) {
       resultRoute.value = { origin, destination }
@@ -84,11 +93,24 @@ watch(() => route.query, async (query) => {
       if (saveRoute) remember(origin, destination)
     }
   } catch (error) {
-    if (searchRequest === current && error.name !== 'AbortError') searchError.value = error.message
+    if (!silent && searchRequest === current && error.name !== 'AbortError') searchError.value = error.message
   } finally {
-    if (searchRequest === current) loading.value = false
+    if (searchRequest === current) {
+      searchRequest = null
+      loading.value = false
+    }
   }
-}, { immediate: true })
+}
+
+function refreshStock() {
+  if (document.hidden || searchRequest || reserving.value || searchError.value) return
+  void fetchResults({ silent: true })
+}
+
+onMounted(() => {
+  stockTimer = window.setInterval(refreshStock, 15000)
+  document.addEventListener('visibilitychange', refreshStock)
+})
 
 async function search() {
   searchError.value = ''
@@ -173,12 +195,15 @@ async function reserve(row, seat) {
     await router.push({ name: 'booking', params: { draftId: draft.id } })
   } catch (error) {
     bookingError.value = error.message
+    if (error.status === 409 && !searchRequest) void fetchResults({ silent: true })
   } finally {
     reserving.value = ''
   }
 }
 
 onBeforeUnmount(() => {
+  window.clearInterval(stockTimer)
+  document.removeEventListener('visibilitychange', refreshStock)
   window.clearInterval(dayTimer)
   searchRequest?.abort()
   searchRequest = null

@@ -134,6 +134,7 @@ class Order(Base):
     discount_fen: Mapped[int]
     total_fen: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(DateTime)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class OrderPassenger(Base):

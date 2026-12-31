@@ -72,9 +72,9 @@ async def create_draft(client, run, seat='second', start=1, end=3):
     return response.json()['id']
 
 
-async def submit(client, draft, passengers=None):
+async def submit(client, draft, passengers=None, *, pay_now=True):
     return await client.post(f'/api/v1/booking-drafts/{draft}/submit', json={
-        'passengers': passengers or [PASSENGER], 'insurance': True,
+        'passengers': passengers or [PASSENGER], 'insurance': True, 'pay_now': pay_now,
     })
 
 
@@ -147,6 +147,47 @@ async def booking_checks(app, client, run, stations, monkeypatch):
     loaded = await client.get(f'/api/v1/booking-drafts/{insufficient}')
     assert loaded.json()['order']['id'] == retries[0].json()['id']
     return retries[0].json()['id']
+
+
+async def payment_checks(app, client, run, stations, monkeypatch):
+    async with app.state.sessions.begin() as db:
+        await db.execute(update(Inventory).where(
+            Inventory.run_id == run, Inventory.seat_class == 'second',
+        ).values(remaining=1))
+
+    async def remaining(start, end, travel_date):
+        results = await client.get('/api/v1/trains', params={
+            'origin': stations[start], 'destination': stations[end], 'date': travel_date, 'seat_class': 'second',
+        })
+        return results.json()['items'][0]['seats'][0]['remaining']
+
+    main_draft = await create_draft(client, run)
+    competing_draft = await create_draft(client, run, start=2, end=3)
+    deferred = await submit(client, main_draft, pay_now=False)
+    competing = await submit(client, competing_draft, pay_now=False)
+    assert deferred.status_code == competing.status_code == 200
+    saved = deferred.json()
+    assert saved['paid_at'] is None
+    order_id = saved['id']
+    assert (await submit(client, main_draft, pay_now=False)).json()['id'] == order_id
+    assert (await client.get(f'/api/v1/orders/{order_id}')).status_code == 404
+    assert (await client.get(f'/api/v1/orders/{order_id}/route')).status_code == 404
+    assert (await client.get('/api/v1/pending-orders')).json()['total'] == 2
+    assert await remaining(0, 1, '2030-01-01') == await remaining(1, 2, '2030-01-02') == 1
+
+    path = f'/api/v1/pending-orders/{order_id}/pay'
+    with monkeypatch.context() as after_departure:
+        after_departure.setattr('app.orders.railway_today', lambda: date(2030, 1, 2))
+        assert (await client.post(path)).status_code == 409
+    payments = await asyncio.gather(*(client.post(path) for _ in range(4)))
+    assert all(response.status_code == 200 and response.json()['paid_at'] for response in payments)
+    assert len({response.json()['paid_at'] for response in payments}) == 1
+    assert await remaining(0, 1, '2030-01-01') == await remaining(1, 2, '2030-01-02') == 0
+    assert (await client.get(f'/api/v1/orders/{order_id}')).json()['total_fen'] == saved['total_fen']
+    competing_id = competing.json()['id']
+    assert (await client.post(f'/api/v1/pending-orders/{competing_id}/pay')).status_code == 409
+    pending = (await client.get('/api/v1/pending-orders')).json()
+    assert pending['total'] == 1 and pending['items'][0]['id'] == competing_id
 
 
 def test_mysql_booking(monkeypatch):
@@ -253,6 +294,7 @@ def test_mysql_booking(monkeypatch):
                         async with app.state.sessions.begin() as db:
                             await db.execute(delete(User).where(User.id_number == number))
 
+                    await payment_checks(app, client, run, stations, monkeypatch)
                     assert (await client.post('/api/v1/auth/logout')).status_code == 204
                     assert (await client.get('/api/v1/auth/me')).status_code == 401
             finally:

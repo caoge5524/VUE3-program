@@ -311,6 +311,12 @@ h2 { font-size: 1.18rem; }
 .status-pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
 .order-list, .manifest { margin: 0; padding: 0; list-style: none; }
 .order-list { display: grid; gap: 15px; }
+.booking-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.booking-actions .el-button + .el-button { margin-left: 0; }
+.payment-note { margin: 8px 0 0; }
+.status-pending { background: var(--warning-surface); color: var(--warning); }
+.status-pending::before { background: currentColor; }
+.order-payment-error { margin: 0 14px 14px; width: calc(100% - 28px); }
 .order-card { overflow: hidden; }
 .order-card-top, .order-card-body { padding: 13px 22px; }
 .order-card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-size: .84rem; background: var(--surface); border-bottom: 1px solid var(--line); }
@@ -522,7 +528,7 @@ h2 { font-size: 1.18rem; }
   .brand strong { font-size: .94rem; }
   .brand-mark { width: 30px; height: 30px; border-radius: 8px; }
   .site-nav { gap: 5px; }
-  .nav-pages { gap: 2px; }
+  .nav-pages { flex-wrap: wrap; gap: 2px; }
   .nav-pages a { padding: 8px 5px; font-size: .8rem; }
   .nav-logout { font-size: .8rem; }
   .footer-inner { flex-wrap: wrap; justify-content: flex-start; gap: 6px 15px; padding-block: 13px; }
